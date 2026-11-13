@@ -57,6 +57,11 @@ export const recipes = {
   kcalBatch: (kcal: string) => `${kcal} kcal in the batch`,
   fewerServings: 'Fewer servings',
   moreServings: 'More servings',
+  changeAmount: (amount: string, name: string) =>
+    `${amount} ${name}, change the amount to scale the recipe`,
+  amountOf: (name: string, unit: string) => `Amount of ${name} in ${unit}`,
+  scaledTo: (amount: string, name: string) => `Scaled to ${amount} ${name}`,
+  resetScale: 'Back to the original amounts',
   ingredients: 'Ingredients',
   noIngredients: 'No ingredients yet.',
   breakdown: 'Nutrition breakdown',

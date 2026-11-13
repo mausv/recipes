@@ -1,6 +1,7 @@
 import { dictionaries, type Locale } from '@/i18n'
 import { unitLabel } from '@/i18n/format'
 import { formatGrams, formatKcal, type Macros, multiplyMacros } from '@/lib/nutrition'
+import { roundServings } from '@/lib/scaling'
 import { formatQuantity } from '@/lib/units'
 
 export type PdfMode = 'scale' | 'split'
@@ -56,7 +57,10 @@ export function recipePdfModel(
       ...recipe.coverImage,
       position: `${recipe.coverFocusX}% ${recipe.coverFocusY}%`,
     },
-    servings: mode === 'scale' ? t.servingsScaled(servings) : t.servingsSplit(servings),
+    servings:
+      mode === 'scale'
+        ? t.servingsScaled(roundServings(servings))
+        : t.servingsSplit(roundServings(servings)),
     batchKcal:
       mode === 'scale' ? t.kcalTotal(formatKcal(total.kcal)) : t.kcalBatch(formatKcal(total.kcal)),
     perServingLabel: t.perServing,

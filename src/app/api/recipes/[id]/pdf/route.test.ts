@@ -95,6 +95,12 @@ describe('GET /api/recipes/[id]/pdf', () => {
     expect((await bytes(res)).subarray(0, 5).toString()).toBe('%PDF-')
   })
 
+  it('accepts fractional servings', async () => {
+    const res = await get(recipe.id, '?servings=2.6666666666666665')
+    expect(res.status).toBe(200)
+    expect((await bytes(res)).subarray(0, 5).toString()).toBe('%PDF-')
+  })
+
   it('renders in English by default and in Spanish with the locale cookie', async () => {
     expect((await bytes(await get(recipe.id))).toString('latin1')).toContain('/Lang (en)')
     jar.set('locale', 'es')
@@ -127,10 +133,10 @@ describe('GET /api/recipes/[id]/pdf', () => {
   it.each([
     '?servings=0',
     '?servings=-1',
-    '?servings=2.5',
     '?servings=abc',
     '?servings=',
     '?servings=1000',
+    '?servings=Infinity',
     '?mode=double',
   ])('returns 400 for %s', async (query) => {
     expect((await get(recipe.id, query)).status).toBe(400)

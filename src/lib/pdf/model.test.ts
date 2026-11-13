@@ -71,6 +71,24 @@ describe('recipePdfModel', () => {
     expect(model.batchKcal).toBe('1200 kcal in total')
   })
 
+  it('scales to fractional servings, showing them with one decimal', () => {
+    const model = recipePdfModel(recipe, { servings: 8 / 3, mode: 'scale', locale: 'en' })
+    expect(model.servings).toBe('For 2.7 servings')
+    expect(model.groups[0].lines.map((l) => [l.amount, l.grams])).toEqual([
+      ['106.67 g', null],
+      ['2 cup', '480 g'],
+      ['1.33 pinch', '0.5 g'],
+    ])
+    expect(figures(model).kcal).toBe('400')
+    expect(model.batchKcal).toBe('1067 kcal in total')
+  })
+
+  it('splits the batch into fractional servings', () => {
+    const model = recipePdfModel(recipe, { servings: 2.5, mode: 'split', locale: 'es' })
+    expect(model.servings).toBe('La tanda completa, dividida en 2.5 porciones')
+    expect(figures(model).kcal).toBe('320')
+  })
+
   it('keeps quantities and divides the batch per serving in split mode', () => {
     const model = recipePdfModel(recipe, { servings: 3, mode: 'split', locale: 'en' })
     expect(model.groups[0].lines.map((l) => [l.amount, l.grams])).toEqual([

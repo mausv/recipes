@@ -7,7 +7,7 @@ import { getRecipeWithNutrition } from '@/lib/recipes'
 import { getSession } from '@/lib/session'
 
 const paramsSchema = z.object({
-  servings: z.coerce.number().int().min(1).max(999).optional(),
+  servings: z.coerce.number().positive().max(999).optional(),
   mode: z.enum(['scale', 'split']).default('scale'),
 })
 

@@ -19,21 +19,29 @@ describe('addRecipeSchema', () => {
     expect(firstError(addRecipeSchema, { recipeId: '', servings: 2 })).toBe('Pick a recipe')
   })
 
+  it('accepts fractional servings', () => {
+    expect(addRecipeSchema.parse({ recipeId: 'r1', servings: 2.7 }).servings).toBe(2.7)
+  })
+
+  it('accepts servings below one', () => {
+    expect(addRecipeSchema.parse({ recipeId: 'r1', servings: 0.5 }).servings).toBe(0.5)
+  })
+
   it('rejects zero servings', () => {
     expect(firstError(addRecipeSchema, { recipeId: 'r1', servings: 0 })).toBe(
-      'Servings must be at least 1'
+      'Servings must be > 0'
     )
   })
 
   it('rejects negative servings', () => {
     expect(firstError(addRecipeSchema, { recipeId: 'r1', servings: -2 })).toBe(
-      'Servings must be at least 1'
+      'Servings must be > 0'
     )
   })
 
-  it('rejects fractional servings', () => {
-    expect(firstError(addRecipeSchema, { recipeId: 'r1', servings: 1.5 })).toBe(
-      'Servings must be a whole number'
+  it('rejects non-numeric servings', () => {
+    expect(firstError(addRecipeSchema, { recipeId: 'r1', servings: Number.NaN })).toBe(
+      'Servings must be a number'
     )
   })
 })

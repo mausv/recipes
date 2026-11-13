@@ -1,8 +1,11 @@
 'use client'
 
-import { ChevronDown, Minus, Plus } from 'lucide-react'
+import { ChevronDown, Minus, Plus, RotateCcw } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { MacroFigures } from '@/components/macro-figures'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Table,
   TableBody,
@@ -15,6 +18,7 @@ import {
 import { useLocale, useT } from '@/i18n/client'
 import { unitLabel } from '@/i18n/format'
 import { formatGrams, formatKcal, type Macros, multiplyMacros } from '@/lib/nutrition'
+import { parseAmount, roundServings } from '@/lib/scaling'
 import { formatQuantity } from '@/lib/units'
 import { cn } from '@/lib/utils'
 import { useServings } from './servings-context'
@@ -52,10 +56,12 @@ export function RecipeBody({
 }) {
   const t = useT()
   const locale = useLocale()
-  const { servings, setServings, mode, setMode } = useServings()
+  const { servings, mode, anchor, setMode, step, reset } = useServings()
   const factor = mode === 'scale' ? servings / baseServings : 1
   const total = multiplyMacros(nutrition.total, factor)
   const perServing = multiplyMacros(total, 1 / servings)
+  const shownServings = roundServings(servings)
+  const anchorLine = anchor && lines.find((line) => line.id === anchor.lineId)
 
   const groups = new Map<string | null, Line[]>()
   for (const line of lines) {
@@ -94,13 +100,21 @@ export function RecipeBody({
                   ? t.recipes.kcalTotal(formatKcal(total.kcal))
                   : t.recipes.kcalBatch(formatKcal(total.kcal))}
               </p>
+              {anchor && anchorLine && (
+                <p className="text-[13px] text-muted-foreground">
+                  {t.recipes.scaledTo(
+                    `${formatQuantity(anchor.amount)} ${unitLabel(anchorLine.unit, locale)}`,
+                    anchorLine.ingredient.name
+                  )}
+                </p>
+              )}
             </div>
             <Button
               variant="outline"
               size="icon"
               aria-label={t.recipes.fewerServings}
-              disabled={servings <= 1}
-              onClick={() => setServings((s) => s - 1)}
+              disabled={shownServings <= 1}
+              onClick={() => step(-1)}
             >
               <Minus />
             </Button>
@@ -109,13 +123,13 @@ export function RecipeBody({
               aria-live="polite"
               className="min-w-8 text-center font-heading text-2xl font-medium tabular-nums"
             >
-              {servings}
+              {shownServings}
             </output>
             <Button
               variant="outline"
               size="icon"
               aria-label={t.recipes.moreServings}
-              onClick={() => setServings((s) => s + 1)}
+              onClick={() => step(1)}
             >
               <Plus />
             </Button>
@@ -131,27 +145,48 @@ export function RecipeBody({
             <div key={group ?? ''}>
               {group && <h3 className="pt-4 pb-1 text-[19px] font-normal italic">{group}</h3>}
               <ul className="divide-y">
-                {groupLines.map((line) => (
-                  <li
-                    key={line.id}
-                    className="grid grid-cols-[72px_minmax(0,1fr)_auto] items-baseline gap-x-3 py-2.5"
-                  >
-                    <span className="font-semibold tabular-nums">
-                      {formatQuantity(line.quantity * factor)} {unitLabel(line.unit, locale)}
-                    </span>
-                    <span>
-                      {line.ingredient.name}
-                      {line.ingredient.brand && (
-                        <span className="block text-[13px] text-muted-foreground">
-                          {line.ingredient.brand}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-right text-[13px] text-muted-foreground tabular-nums">
-                      {line.unit !== 'g' && `${formatGrams(line.grams * factor)} g`}
-                    </span>
-                  </li>
-                ))}
+                {groupLines.map((line) => {
+                  const anchored = anchor?.lineId === line.id
+                  return (
+                    <li
+                      key={line.id}
+                      className="grid grid-cols-[72px_minmax(0,1fr)_auto] items-baseline gap-x-3 py-2.5 has-[input]:grid-cols-[auto_minmax(0,1fr)_auto]"
+                    >
+                      <LineQuantity
+                        line={line}
+                        quantity={anchored ? anchor.amount : line.quantity * factor}
+                        anchored={anchored}
+                      />
+                      <span>
+                        {line.ingredient.name}
+                        {line.ingredient.brand && (
+                          <span className="block text-[13px] text-muted-foreground">
+                            {line.ingredient.brand}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-right text-[13px] text-muted-foreground tabular-nums',
+                          anchored && 'flex items-center justify-end gap-1 self-center'
+                        )}
+                      >
+                        {line.unit !== 'g' && `${formatGrams(line.grams * factor)} g`}
+                        {anchored && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t.recipes.resetScale}
+                            onClick={reset}
+                            className="-my-2.5"
+                          >
+                            <RotateCcw />
+                          </Button>
+                        )}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ))}
@@ -168,7 +203,9 @@ export function RecipeBody({
               <ChevronDown className="size-5 text-muted-foreground transition-transform group-open:rotate-180" />
             </summary>
             <p className="mt-2 text-sm text-muted-foreground">
-              {mode === 'scale' ? t.recipes.breakdownScaled(servings) : t.recipes.breakdownBatch}
+              {mode === 'scale'
+                ? t.recipes.breakdownScaled(shownServings)
+                : t.recipes.breakdownBatch}
             </p>
             <Table className="mt-3">
               <TableHeader>
@@ -220,5 +257,75 @@ export function RecipeBody({
         {children}
       </div>
     </div>
+  )
+}
+
+function LineQuantity({
+  line,
+  quantity,
+  anchored,
+}: {
+  line: Line
+  quantity: number
+  anchored: boolean
+}) {
+  const t = useT()
+  const locale = useLocale()
+  const { scaleTo } = useServings()
+  const [editing, setEditing] = useState(false)
+  const closingKey = useRef<string>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const amount = `${formatQuantity(quantity)} ${unitLabel(line.unit, locale)}`
+
+  function finish(event: React.FocusEvent<HTMLInputElement>) {
+    const key = closingKey.current
+    closingKey.current = null
+    const input = event.currentTarget
+    const typed = parseAmount(input.value)
+    if (key !== 'Escape' && input.value !== input.defaultValue && typed !== null) {
+      scaleTo(line, typed)
+    }
+    flushSync(() => setEditing(false))
+    if (key) button.current?.focus()
+  }
+
+  if (editing) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <Input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          autoFocus
+          aria-label={t.recipes.amountOf(line.ingredient.name, unitLabel(line.unit, locale))}
+          defaultValue={formatQuantity(quantity)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={finish}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== 'Escape') return
+            closingKey.current = e.key
+            e.currentTarget.blur()
+          }}
+          className="h-9 w-20 px-2 text-right font-semibold tabular-nums"
+        />
+        {unitLabel(line.unit, locale)}
+      </span>
+    )
+  }
+
+  return (
+    <button
+      ref={button}
+      type="button"
+      aria-label={t.recipes.changeAmount(amount, line.ingredient.name)}
+      onClick={() => setEditing(true)}
+      className={cn(
+        'relative text-left font-semibold tabular-nums underline decoration-muted-foreground/40 decoration-dotted underline-offset-4 after:absolute after:-inset-y-2.5 hover:decoration-foreground',
+        anchored && 'text-primary decoration-primary/60'
+      )}
+    >
+      {amount}
+    </button>
   )
 }

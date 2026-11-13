@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { eq, isNull, type SQL } from 'drizzle-orm'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { setupTestDb } from '@/test/db'
 
@@ -704,5 +704,118 @@ describe('mcp group scoping', () => {
     expect(await asCook.callError('update_meal', { groupId: kitchen.id, id: 'x' })).toEqual([
       { type: 'text', text: 'Nothing to change' },
     ])
+  })
+})
+
+describe('get_recipe scaleBy', () => {
+  let chef: Awaited<ReturnType<typeof connect>>
+  let potatoId: string
+  let oatsId: string
+  let recipeId: string
+
+  beforeAll(async () => {
+    chef = await connect(insertUser().id)
+    potatoId = await chef.create('create_ingredient', {
+      name: 'Potato',
+      kcal: 77,
+      protein: 2,
+      carbs: 17,
+      fat: 0.1,
+      fiber: 2,
+    })
+    oatsId = await chef.create('create_ingredient', oatsInput)
+    recipeId = await chef.create('create_recipe', {
+      title: 'Potato hash',
+      servings: 2,
+      cookedWeightGrams: 600,
+      ingredients: [
+        { ingredientId: potatoId, quantity: 500, unit: 'g' },
+        { ingredientId: oatsId, quantity: 2, unit: 'cup' },
+        { ingredientId: potatoId, quantity: 100, unit: 'g', groupName: 'Topping' },
+      ],
+      steps: [],
+    })
+  })
+
+  function scaled(ingredientId: string, quantity: number) {
+    return chef.call('get_recipe', { id: recipeId, scaleBy: { ingredientId, quantity } })
+  }
+
+  it('scales servings, quantities, grams and cooked weight from the first matching line', async () => {
+    expect(await scaled(potatoId, 1000)).toMatchObject({
+      servings: 4,
+      cookedWeightGrams: 1200,
+      ingredients: [
+        { ingredientId: potatoId, quantity: 1000, unit: 'g', grams: 1000 },
+        { ingredientId: oatsId, quantity: 4, unit: 'cup', grams: 360 },
+        { ingredientId: potatoId, quantity: 200, unit: 'g', grams: 200 },
+      ],
+    })
+  })
+
+  it('scales the total and per-ingredient nutrition', async () => {
+    expect(await scaled(potatoId, 1000)).toMatchObject({
+      nutrition: {
+        total: { kcal: expect.closeTo(2292), protein: expect.closeTo(70.8) },
+        totalGrams: expect.closeTo(1560),
+        perIngredient: [
+          { ingredientId: potatoId, grams: 1000, kcal: expect.closeTo(770) },
+          { ingredientId: oatsId, grams: 360, kcal: expect.closeTo(1368) },
+          { ingredientId: potatoId, grams: 200, kcal: expect.closeTo(154) },
+        ],
+      },
+    })
+  })
+
+  it('keeps per-serving and per-100 g nutrition unchanged', async () => {
+    expect(await scaled(potatoId, 1000)).toMatchObject({
+      nutrition: {
+        perServing: { kcal: expect.closeTo(573) },
+        per100g: { kcal: expect.closeTo(191) },
+      },
+    })
+  })
+
+  it('returns fractional servings', async () => {
+    expect((await scaled(potatoId, 650)).servings).toBeCloseTo(2.6)
+  })
+
+  it('reads the amount in the line’s own unit', async () => {
+    expect(await scaled(oatsId, 1)).toMatchObject({
+      servings: 1,
+      ingredients: [{ quantity: 250, grams: 250 }, { quantity: 1, grams: 90 }, { quantity: 50 }],
+    })
+  })
+
+  it('leaves the recipe as written without scaleBy', async () => {
+    expect(await chef.call('get_recipe', { id: recipeId })).toMatchObject({
+      servings: 2,
+      cookedWeightGrams: 600,
+      ingredients: [{ quantity: 500 }, { quantity: 2 }, { quantity: 100 }],
+      nutrition: { total: { kcal: expect.closeTo(1146) }, totalGrams: 780 },
+    })
+  })
+
+  it('returns a tool error for an ingredient not in the recipe', async () => {
+    const otherId = await chef.create('create_ingredient', {
+      ...oatsInput,
+      name: 'Rice',
+      units: [],
+    })
+    expect(
+      await chef.callError('get_recipe', {
+        id: recipeId,
+        scaleBy: { ingredientId: otherId, quantity: 100 },
+      })
+    ).toEqual([{ type: 'text', text: 'Ingredient not in this recipe' }])
+  })
+
+  it.each([0, -5])('rejects a scaleBy quantity of %d', async (quantity) => {
+    expect(
+      await chef.callError('get_recipe', {
+        id: recipeId,
+        scaleBy: { ingredientId: potatoId, quantity },
+      })
+    ).toEqual([{ type: 'text', text: expect.stringContaining('scaleBy') }])
   })
 })

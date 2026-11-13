@@ -3,7 +3,6 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { deleteRecipe } from '@/actions/recipes'
-import { AddToShoppingListButton } from '@/components/add-to-shopping-list'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { buttonVariants } from '@/components/ui/button'
 import { dateFormatter } from '@/i18n/format'
@@ -13,6 +12,7 @@ import { getLocale, getT } from '@/lib/i18n-server'
 import { getNote } from '@/lib/notes'
 import { getRecipeWithNutrition, listRecipeShares } from '@/lib/recipes'
 import { requireUser } from '@/lib/session'
+import { AddToShoppingListButton } from './add-to-shopping-list'
 import { CommentForm } from './comment-form'
 import { CopyButton } from './copy-button'
 import { DeleteCommentButton } from './delete-comment-button'
@@ -75,7 +75,7 @@ export default async function RecipePage({ params }: PageProps<'/recipes/[id]'>)
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2 pt-2">
-            <AddToShoppingListButton recipeId={id} defaultServings={recipe.servings} />
+            <AddToShoppingListButton recipeId={id} />
             {isOwner && <ShareButton recipeId={id} groups={shareGroups} />}
             <PdfButton recipeId={id} />
             <Link href={`/recipes/${id}/edit`} className={buttonVariants({ variant: 'ghost' })}>

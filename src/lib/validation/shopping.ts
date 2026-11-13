@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const addRecipeSchema = z.object({
   recipeId: z.string().min(1, 'Pick a recipe'),
-  servings: z.int('Servings must be a whole number').positive('Servings must be at least 1'),
+  servings: z.number('Servings must be a number').positive('Servings must be > 0'),
 })
 
 export const shoppingItemSchema = z.object({

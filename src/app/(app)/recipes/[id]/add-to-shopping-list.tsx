@@ -10,26 +10,31 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useT, useTError } from '@/i18n/client'
+import { roundServings } from '@/lib/scaling'
+import { useServings } from './servings-context'
 
-export function AddToShoppingListButton({
-  recipeId,
-  defaultServings,
-}: {
-  recipeId: string
-  defaultServings: number
-}) {
+export function AddToShoppingListButton({ recipeId }: { recipeId: string }) {
   const router = useRouter()
   const t = useT()
   const tError = useTError()
+  const { servings } = useServings()
   const [open, setOpen] = useState(false)
-  const [servings, setServings] = useState(String(defaultServings))
+  const [draft, setDraft] = useState<string>()
   const [error, setError] = useState<string>()
   const [pending, startTransition] = useTransition()
+
+  function toggle(next: boolean) {
+    if (next) setDraft(undefined)
+    setOpen(next)
+  }
 
   function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     startTransition(async () => {
-      const result = await addRecipeToShoppingList({ recipeId, servings: Number(servings) })
+      const result = await addRecipeToShoppingList({
+        recipeId,
+        servings: draft === undefined ? servings : Number(draft),
+      })
       if (result.error !== undefined) return setError(result.error)
       setError(undefined)
       setOpen(false)
@@ -40,7 +45,7 @@ export function AddToShoppingListButton({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={toggle}>
       <PopoverTrigger render={<Button variant="outline" />}>
         <ShoppingCart />
         {t.recipes.addToShoppingList}
@@ -52,11 +57,11 @@ export function AddToShoppingListButton({
             <Input
               id="shopping-servings"
               type="number"
-              inputMode="numeric"
-              min={1}
-              step={1}
-              value={servings}
-              onChange={(e) => setServings(e.target.value)}
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={draft ?? String(roundServings(servings))}
+              onChange={(e) => setDraft(e.target.value)}
               required
             />
           </Field>

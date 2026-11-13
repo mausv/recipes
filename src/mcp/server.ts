@@ -22,6 +22,7 @@ import {
   updateEntry,
 } from '@/lib/meal-plan'
 import { getNote, saveNote } from '@/lib/notes'
+import { multiplyMacros } from '@/lib/nutrition'
 import { searchNutrition } from '@/lib/nutrition-sources'
 import {
   copyRecipe,
@@ -36,6 +37,7 @@ import {
   unshareRecipe,
   updateRecipe,
 } from '@/lib/recipes'
+import { scaleToAmount } from '@/lib/scaling'
 import {
   addRecipeToShoppingList,
   addShoppingItem,
@@ -221,38 +223,59 @@ export function createMcpServer(userId: string) {
     'get_recipe',
     {
       description:
-        'Get a recipe with ingredient lines, steps, nutrition (total, per serving, per 100 g, per ingredient), comments and your private note.',
-      inputSchema: { id },
+        'Get a recipe with ingredient lines, steps, nutrition (total, per serving, per 100 g, per ingredient), comments and your private note. Pass scaleBy to scale the whole recipe to an amount of one ingredient (e.g. "I have 1000 g of potato"): quantities, grams, cooked weight and nutrition are scaled from the first line using that ingredient, and servings becomes the matching, possibly fractional, number.',
+      inputSchema: {
+        id,
+        scaleBy: z
+          .object({
+            ingredientId: id,
+            quantity: z
+              .number()
+              .positive()
+              .describe('Amount of that ingredient, in the unit of its recipe line'),
+          })
+          .optional(),
+      },
       annotations: read,
     },
-    async ({ id }) => {
+    async ({ id, scaleBy }) => {
       const recipe = await getRecipeWithNutrition(id, userId)
       if (!recipe) return notFound('Recipe')
+      const anchor =
+        scaleBy && recipe.ingredients.find((line) => line.ingredientId === scaleBy.ingredientId)
+      if (scaleBy && !anchor) return reply({ error: 'Ingredient not in this recipe' })
+      const { factor, servings } =
+        scaleBy && anchor
+          ? scaleToAmount(recipe.servings, anchor.quantity, scaleBy.quantity)
+          : { factor: 1, servings: recipe.servings }
       return reply({
         id: recipe.id,
         title: recipe.title,
         description: recipe.description,
-        servings: recipe.servings,
-        cookedWeightGrams: recipe.cookedWeightGrams,
+        servings,
+        cookedWeightGrams:
+          recipe.cookedWeightGrams === null ? null : recipe.cookedWeightGrams * factor,
         tags: recipe.tags,
         coverImageId: recipe.coverImageId,
         createdBy: recipe.createdBy.name,
         ingredients: recipe.ingredients.map((line) => ({
           ingredientId: line.ingredientId,
           name: line.ingredient.name,
-          quantity: line.quantity,
+          quantity: line.quantity * factor,
           unit: line.unit,
-          grams: line.grams,
+          grams: line.grams * factor,
           groupName: line.groupName,
         })),
         steps: recipe.steps.map((step) => ({ text: step.text, imageId: step.imageId })),
         nutrition: {
           ...recipe.nutrition,
+          total: multiplyMacros(recipe.nutrition.total, factor),
+          totalGrams: recipe.nutrition.totalGrams * factor,
           perIngredient: recipe.ingredients.map((line) => ({
             ingredientId: line.ingredientId,
             name: line.ingredient.name,
-            grams: line.grams,
-            ...line.macros,
+            grams: line.grams * factor,
+            ...multiplyMacros(line.macros, factor),
           })),
         },
         comments: listComments(userId, id).map((c) => ({

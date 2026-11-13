@@ -147,6 +147,14 @@ describe('addRecipeToShoppingList', () => {
     ])
   })
 
+  it('scales the amounts to fractional servings', async () => {
+    await addRecipeToShoppingList({ recipeId: porridge.id, servings: 2.5 })
+    expect(items().map((i) => [i.quantity, i.grams])).toEqual([
+      [100, 100],
+      [2.5, 125],
+    ])
+  })
+
   it('returns how many items were added', async () => {
     expect(await addRecipeToShoppingList({ recipeId: porridge.id, servings: 2 })).toEqual({
       added: 2,
@@ -187,7 +195,7 @@ describe('addRecipeToShoppingList', () => {
 
   it('returns the validation message for invalid servings', async () => {
     expect(await addRecipeToShoppingList({ recipeId: porridge.id, servings: 0 })).toEqual({
-      error: 'Servings must be at least 1',
+      error: 'Servings must be > 0',
     })
   })
 
