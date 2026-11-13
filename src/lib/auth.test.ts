@@ -109,6 +109,33 @@ function getSession(cookie: string) {
   return handler(new Request('http://localhost:3000/api/auth/get-session', { headers: { cookie } }))
 }
 
+describe('session lifetime', () => {
+  const email = 'lifetime@example.com'
+  const year = 365 * 24 * 60 * 60
+
+  beforeAll(async () => {
+    await signUp({ ...account, email, inviteCode: 'open-sesame' })
+  })
+
+  it('keeps the session cookie for a year', async () => {
+    const res = await post('/sign-in/email', { email, password: account.password })
+    expect(res.headers.get('set-cookie')).toMatch(
+      new RegExp(`better-auth\\.session_token=[^;]+;[^,]*Max-Age=${year}`)
+    )
+  })
+
+  it('expires the stored session a year after sign-in', async () => {
+    const before = Date.now()
+    const cookie = sessionCookie(
+      await post('/sign-in/email', { email, password: account.password })
+    )
+    const { session } = await (await getSession(cookie)).json()
+    const expiresIn = (new Date(session.expiresAt).getTime() - before) / 1000
+    expect(expiresIn).toBeGreaterThanOrEqual(year - 5)
+    expect(expiresIn).toBeLessThanOrEqual(year + 5)
+  })
+})
+
 describe('password reset', () => {
   const email = 'reset@example.com'
 

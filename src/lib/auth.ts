@@ -24,7 +24,11 @@ export const auth = betterAuth({
       console.info(`[password-reset] ${user.email} ${url}`)
     },
   },
-  session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+  session: {
+    expiresIn: 365 * 24 * 60 * 60,
+    updateAge: 24 * 60 * 60,
+    cookieCache: { enabled: true, maxAge: 5 * 60 },
+  },
   advanced: { database: { generateId: 'uuid' } },
   databaseHooks: {
     user: {
