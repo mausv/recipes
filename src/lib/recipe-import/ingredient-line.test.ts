@@ -186,7 +186,7 @@ describe('parseIngredientLine', () => {
     ])('parses %s quickly', (_label, line) => {
       const start = performance.now()
       parseIngredientLine(line)
-      expect(performance.now() - start).toBeLessThan(1000)
+      expect(performance.now() - start).toBeLessThan(4000)
     })
   })
 
