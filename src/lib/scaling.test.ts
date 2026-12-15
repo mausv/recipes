@@ -1,5 +1,61 @@
 import { describe, expect, it } from 'vitest'
-import { parseAmount, roundServings, scaleToAmount, stepServings } from './scaling'
+import {
+  parseAmount,
+  roundServings,
+  scaledIngredientGroups,
+  scaleToAmount,
+  stepServings,
+} from './scaling'
+
+function line(id: string, quantity: number, unit: string, grams: number, groupName: string | null) {
+  return { id, quantity, unit, grams, groupName, ingredient: { name: id, brand: null } }
+}
+
+const lines = [
+  line('rice', 200, 'g', 200, null),
+  line('stock', 2, 'cup', 480, null),
+  line('lime', 1, 'tbsp', 15, 'Dressing'),
+  line('salt', 1, 'pinch', 0.4, null),
+]
+
+describe('scaledIngredientGroups', () => {
+  it('groups lines by group name in first-appearance order', () => {
+    expect(
+      scaledIngredientGroups(lines, 1, 'en').map((g) => [g.name, g.lines.map((l) => l.id)])
+    ).toEqual([
+      [null, ['rice', 'stock', 'salt']],
+      ['Dressing', ['lime']],
+    ])
+  })
+
+  it('multiplies amounts and grams by the factor', () => {
+    const [main] = scaledIngredientGroups(lines, 1.5, 'en')
+    expect(main.lines.map((l) => [l.amount, l.grams])).toEqual([
+      ['300 g', null],
+      ['3 cup', '720 g'],
+      ['1.5 pinch', '0.6 g'],
+    ])
+  })
+
+  it('reproduces an amount the recipe was scaled to', () => {
+    const { factor } = scaleToAmount(4, 200, 250)
+    expect(scaledIngredientGroups(lines, factor, 'en')[0].lines[0].amount).toBe('250 g')
+  })
+
+  it('labels units in Spanish', () => {
+    const groups = scaledIngredientGroups(lines, 1, 'es')
+    expect(groups.flatMap((g) => g.lines.map((l) => l.amount))).toEqual([
+      '200 g',
+      '2 taza',
+      '1 pinch',
+      '1 cda',
+    ])
+  })
+
+  it('returns no groups without lines', () => {
+    expect(scaledIngredientGroups([], 2, 'en')).toEqual([])
+  })
+})
 
 describe('scaleToAmount', () => {
   it('scales up when the amount exceeds the line quantity', () => {

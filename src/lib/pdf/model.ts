@@ -1,8 +1,6 @@
 import { dictionaries, type Locale } from '@/i18n'
-import { unitLabel } from '@/i18n/format'
 import { formatGrams, formatKcal, type Macros, multiplyMacros } from '@/lib/nutrition'
-import { roundServings } from '@/lib/scaling'
-import { formatQuantity } from '@/lib/units'
+import { roundServings, scaledIngredientGroups } from '@/lib/scaling'
 
 export type PdfMode = 'scale' | 'split'
 
@@ -42,11 +40,6 @@ export function recipePdfModel(
   const total = multiplyMacros(recipe.nutrition.total, factor)
   const perServing = multiplyMacros(total, 1 / servings)
 
-  const groups = new Map<string | null, PdfLine[]>()
-  for (const line of recipe.ingredients) {
-    groups.set(line.groupName, [...(groups.get(line.groupName) ?? []), line])
-  }
-
   return {
     locale,
     title: recipe.title,
@@ -71,16 +64,7 @@ export function recipePdfModel(
       unit: key === 'kcal' ? null : 'g',
     })),
     ingredientsLabel: t.ingredients,
-    groups: [...groups].map(([name, lines]) => ({
-      name,
-      lines: lines.map((line) => ({
-        id: line.id,
-        amount: `${formatQuantity(line.quantity * factor)} ${unitLabel(line.unit, locale)}`,
-        name: line.ingredient.name,
-        brand: line.ingredient.brand,
-        grams: line.unit === 'g' ? null : `${formatGrams(line.grams * factor)} g`,
-      })),
-    })),
+    groups: scaledIngredientGroups(recipe.ingredients, factor, locale),
     stepsLabel: t.steps,
     steps: recipe.steps.map((step, index) => ({
       id: step.id,

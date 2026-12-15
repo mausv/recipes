@@ -14,6 +14,7 @@ import { getRecipeWithNutrition, listRecipeShares } from '@/lib/recipes'
 import { requireUser } from '@/lib/session'
 import { AddToShoppingListButton } from './add-to-shopping-list'
 import { CommentForm } from './comment-form'
+import { CookButton } from './cook-button'
 import { CopyButton } from './copy-button'
 import { DeleteCommentButton } from './delete-comment-button'
 import { NoteForm } from './note-form'
@@ -44,6 +45,7 @@ export default async function RecipePage({ params }: PageProps<'/recipes/[id]'>)
       linkTags
       actions={
         <>
+          <CookButton recipeId={id} />
           <AddToShoppingListButton recipeId={id} />
           {isOwner && (
             <ShareButton recipeId={id} groups={shareGroups} publicUrl={token && publicUrl(token)} />

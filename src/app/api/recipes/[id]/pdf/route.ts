@@ -1,15 +1,10 @@
 import type { NextRequest } from 'next/server'
-import { z } from 'zod'
 import { getLocale } from '@/lib/i18n-server'
 import { renderRecipePdf } from '@/lib/pdf/document'
 import { recipePdfModel } from '@/lib/pdf/model'
 import { getRecipeWithNutrition } from '@/lib/recipes'
 import { getSession } from '@/lib/session'
-
-const paramsSchema = z.object({
-  servings: z.coerce.number().positive().max(999).optional(),
-  mode: z.enum(['scale', 'split']).default('scale'),
-})
+import { servingsParamsSchema } from '@/lib/validation/servings'
 
 function attachment(title: string) {
   const name =
@@ -32,7 +27,7 @@ function attachment(title: string) {
 export async function GET(request: NextRequest, ctx: RouteContext<'/api/recipes/[id]/pdf'>) {
   const session = await getSession()
   if (!session) return new Response('Unauthorized', { status: 401 })
-  const params = paramsSchema.safeParse(Object.fromEntries(request.nextUrl.searchParams))
+  const params = servingsParamsSchema.safeParse(Object.fromEntries(request.nextUrl.searchParams))
   if (!params.success) {
     return Response.json({ error: 'Invalid servings or mode' }, { status: 400 })
   }
