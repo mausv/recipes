@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchIngredient } from './match'
+import { ingredientMatcher } from './match'
 
 const library = [
   'All-purpose flour',
@@ -15,17 +15,19 @@ const library = [
   'Whole wheat flour',
 ].map((name, i) => ({ id: `id-${i}`, name }))
 
+const matchIngredient = ingredientMatcher(library)
+
 function matched(name: string) {
-  return matchIngredient(name, library)?.name ?? null
+  return matchIngredient(name)?.name ?? null
 }
 
-describe('matchIngredient', () => {
+describe('ingredientMatcher', () => {
   it('matches the same name regardless of case', () => {
     expect(matched('ALL-PURPOSE FLOUR')).toBe('All-purpose flour')
   })
 
   it('returns the library item itself', () => {
-    expect(matchIngredient('butter', library)).toBe(library[2])
+    expect(matchIngredient('butter')).toBe(library[2])
   })
 
   it('ignores accents', () => {
@@ -74,6 +76,21 @@ describe('matchIngredient', () => {
   })
 
   it('returns null for an empty library', () => {
-    expect(matchIngredient('sugar', [])).toBeNull()
+    expect(ingredientMatcher([])('sugar')).toBeNull()
+  })
+
+  it('reads each library name once however many lines it matches', () => {
+    let reads = 0
+    const counted = library.map((item) => ({
+      get name() {
+        reads++
+        return item.name
+      },
+    }))
+    const match = ingredientMatcher(counted)
+    match('eggs')
+    match('sugar')
+    match('saffron')
+    expect(reads).toBe(library.length)
   })
 })

@@ -15,7 +15,7 @@ export const cook = {
   servingsScaled: (n: number) => `For ${servingsLabel(n)}`,
   servingsSplit: (n: number) => `The whole batch, divided into ${servingsLabel(n)}`,
   timers: 'Timers',
-  startTimer: (label: string) => `Start a ${label} timer`,
+  startTimer: (label: string) => `Start a timer for ${label}`,
   timerFor: (label: string, step: number) => `${label}, step ${step}`,
   paused: 'Paused',
   pauseTimer: (label: string, step: number) => `Pause the ${label} timer from step ${step}`,

@@ -36,7 +36,12 @@ export function SortMenu({
       <DropdownMenuContent align="end" className="w-auto">
         <DropdownMenuRadioGroup value={value} onValueChange={select}>
           {options.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value} className="py-2">
+            <DropdownMenuRadioItem
+              key={option.value}
+              value={option.value}
+              closeOnClick
+              className="py-3 sm:py-2"
+            >
               {option.label}
             </DropdownMenuRadioItem>
           ))}

@@ -36,6 +36,12 @@ export function redirectHost(uri: string) {
   return url.host || url.protocol
 }
 
+// Better Auth stores string arrays as JSON text, which the json column then encodes again.
+const storedUris = z
+  .string()
+  .transform((value): unknown => JSON.parse(value))
+  .pipe(z.array(z.string()))
+
 export function listConnectedClients(userId: string) {
   return db
     .select({
@@ -51,7 +57,7 @@ export function listConnectedClients(userId: string) {
     .all()
     .map(({ redirectUris, ...client }) => ({
       ...client,
-      redirectHosts: [...new Set(z.array(z.string()).parse(redirectUris).map(redirectHost))],
+      redirectHosts: [...new Set(storedUris.parse(redirectUris).map(redirectHost))],
     }))
 }
 

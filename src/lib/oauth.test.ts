@@ -9,7 +9,12 @@ const { listConnectedClients, redirectHost, revokeConnectedClient, verifyAccessT
 function insertClient(name: string | null = 'Claude', redirectUris: string[] = []) {
   return db
     .insert(schema.oauthClient)
-    .values({ id: crypto.randomUUID(), clientId: crypto.randomUUID(), name, redirectUris })
+    .values({
+      id: crypto.randomUUID(),
+      clientId: crypto.randomUUID(),
+      name,
+      redirectUris: JSON.stringify(redirectUris),
+    })
     .returning()
     .get()
 }

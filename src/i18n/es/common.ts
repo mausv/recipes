@@ -15,4 +15,5 @@ export const common: typeof en = {
   revoke: (name) => `Revocar ${name}`,
   notFound: 'Esta página no está disponible',
   notFoundHint: 'Puede que el enlace se haya revocado o que la dirección esté mal escrita.',
+  backToRecipes: 'Volver a las recetas',
 }

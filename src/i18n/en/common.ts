@@ -13,4 +13,5 @@ export const common = {
   revoke: (name: string) => `Revoke ${name}`,
   notFound: 'This page is not available',
   notFoundHint: 'The link may have been revoked, or the address is mistyped.',
+  backToRecipes: 'Back to recipes',
 }

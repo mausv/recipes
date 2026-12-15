@@ -161,6 +161,7 @@ export function CookMode({
   const router = useRouter()
   const [rating, setRating] = useState<number | null>(null)
   const [logError, setLogError] = useState<string | null>(null)
+  const [startedTimer, setStartedTimer] = useState<string | null>(null)
   const [logging, startLogging] = useTransition()
   const key = cookSessionKey(recipeId)
   const stepCount = steps.length
@@ -228,6 +229,12 @@ export function CookMode({
     unlockAudio()
     const index = session.step
     updateTimers((timers, at) => startTimer(timers, { id, step: index, label, seconds }, at))
+    setStartedTimer(id)
+  }
+
+  function dismiss(id: string) {
+    updateTimers((timers) => dismissTimer(timers, id))
+    heading.current?.focus()
   }
 
   function resume(id: string) {
@@ -334,9 +341,10 @@ export function CookMode({
                   key={timer.id}
                   timer={timer}
                   now={now}
+                  autoFocus={timer.id === startedTimer}
                   onPause={() => updateTimers((timers, at) => pauseTimer(timers, timer.id, at))}
                   onResume={() => resume(timer.id)}
-                  onDismiss={() => updateTimers((timers) => dismissTimer(timers, timer.id))}
+                  onDismiss={() => dismiss(timer.id)}
                 />
               ))}
             </ul>
@@ -380,7 +388,12 @@ export function CookMode({
                         )}
                       >
                         {`${text} `}
-                        <span className="ml-1 align-middle font-sans text-[0.55em] font-semibold text-muted-foreground tabular-nums dark:text-inherit">
+                        <span
+                          className={cn(
+                            'ml-1 align-middle font-sans text-[0.55em] font-semibold text-muted-foreground tabular-nums dark:text-inherit',
+                            timer.status === 'done' && 'text-inherit'
+                          )}
+                        >
                           {formatClock(remainingMs(timer, now))}
                         </span>
                       </span>
@@ -499,7 +512,7 @@ export function CookMode({
               <Button
                 variant="outline"
                 aria-label={t.cook.dismissTimer(timer.label, timer.step + 1)}
-                onClick={() => updateTimers((timers) => dismissTimer(timers, timer.id))}
+                onClick={() => dismiss(timer.id)}
                 className="border-current/30 bg-transparent text-current hover:bg-black/10 hover:text-current dark:bg-transparent dark:hover:bg-black/10"
               >
                 {t.cook.dismiss}
@@ -515,12 +528,14 @@ export function CookMode({
 function TimerChip({
   timer,
   now,
+  autoFocus,
   onPause,
   onResume,
   onDismiss,
 }: {
   timer: Timer
   now: number
+  autoFocus: boolean
   onPause: () => void
   onResume: () => void
   onDismiss: () => void
@@ -545,6 +560,7 @@ function TimerChip({
       <Button
         variant="ghost"
         size="icon-sm"
+        autoFocus={autoFocus}
         aria-label={
           paused
             ? t.cook.resumeTimer(timer.label, timer.step + 1)

@@ -24,18 +24,23 @@ function score(line: string[], candidate: string[]) {
   return 0
 }
 
-export function matchIngredient<T extends { name: string }>(name: string, library: T[]) {
-  const line = words(name)
-  if (line.length === 0) return null
-  let best: T | null = null
-  let bestScore = 0
-  for (const item of library) {
-    const candidate = words(item.name)
-    const itemScore = candidate.length ? score(line, candidate) : 0
-    if (itemScore > bestScore) {
-      best = item
-      bestScore = itemScore
+export function ingredientMatcher<T extends { name: string }>(library: T[]) {
+  const candidates = library
+    .map((item) => ({ item, words: words(item.name) }))
+    .filter((candidate) => candidate.words.length > 0)
+
+  return (name: string) => {
+    const line = words(name)
+    if (line.length === 0) return null
+    let best: T | null = null
+    let bestScore = 0
+    for (const candidate of candidates) {
+      const candidateScore = score(line, candidate.words)
+      if (candidateScore > bestScore) {
+        best = candidate.item
+        bestScore = candidateScore
+      }
     }
+    return best
   }
-  return best
 }

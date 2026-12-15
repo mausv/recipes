@@ -1,7 +1,7 @@
 'use client'
 
 import { Link2, Share2 } from 'lucide-react'
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { createPublicLink, revokePublicLink, shareRecipe, unshareRecipe } from '@/actions/recipes'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -40,6 +39,8 @@ export function ShareButton({
   const [confirming, setConfirming] = useState(false)
   const [pending, startTransition] = useTransition()
   const [linkPending, startLinkTransition] = useTransition()
+  const focusCopy = useRef(false)
+  const createButton = useRef<HTMLButtonElement>(null)
 
   function toggle(groupId: string, checked: boolean) {
     startTransition(async () => {
@@ -61,8 +62,9 @@ export function ShareButton({
   function createLink() {
     startLinkTransition(async () => {
       const result = await createPublicLink(recipeId)
-      if (result.error !== undefined) toast.error(tError(result.error))
-      else setUrl(result.url)
+      if (result.error !== undefined) return void toast.error(tError(result.error))
+      focusCopy.current = true
+      setUrl(result.url)
     })
   }
 
@@ -73,6 +75,12 @@ export function ShareButton({
       if (result.error !== undefined) toast.error(tError(result.error))
       else setUrl(null)
     })
+  }
+
+  function focusCopyButton(node: HTMLDivElement | null) {
+    if (!node || !focusCopy.current) return
+    focusCopy.current = false
+    node.querySelector('button')?.focus()
   }
 
   return (
@@ -97,40 +105,44 @@ export function ShareButton({
         <Separator />
         <p className="text-sm text-muted-foreground">{t.recipes.publicLinkHint}</p>
         {url ? (
-          <>
+          <div ref={focusCopyButton} className="space-y-3">
             <CopyBlock label={t.recipes.publicLink} text={url} />
-            <Dialog open={confirming} onOpenChange={setConfirming}>
-              <DialogTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive aria-expanded:text-destructive"
-                  />
-                }
-              >
-                {t.recipes.revokePublicLink}
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>{t.recipes.revokePublicLinkTitle}</DialogTitle>
-                  <DialogDescription>{t.recipes.revokePublicLinkDescription}</DialogDescription>
-                </DialogHeader>
-                <DialogFooter>
-                  <DialogClose render={<Button variant="outline" />}>{t.common.cancel}</DialogClose>
-                  <Button variant="destructive" onClick={revokeLink} disabled={linkPending}>
-                    {linkPending ? t.recipes.revoking : t.recipes.revokePublicLink}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-haspopup="dialog"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => setConfirming(true)}
+            >
+              {t.recipes.revokePublicLink}
+            </Button>
+          </div>
         ) : (
-          <Button variant="outline" size="sm" disabled={linkPending} onClick={createLink}>
+          <Button
+            ref={createButton}
+            variant="outline"
+            size="sm"
+            disabled={linkPending}
+            onClick={createLink}
+          >
             <Link2 />
             {linkPending ? t.common.creating : t.recipes.createPublicLink}
           </Button>
         )}
+        <Dialog open={confirming} onOpenChange={setConfirming}>
+          <DialogContent finalFocus={() => createButton.current ?? true}>
+            <DialogHeader>
+              <DialogTitle>{t.recipes.revokePublicLinkTitle}</DialogTitle>
+              <DialogDescription>{t.recipes.revokePublicLinkDescription}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" />}>{t.common.cancel}</DialogClose>
+              <Button variant="destructive" onClick={revokeLink} disabled={linkPending}>
+                {linkPending ? t.recipes.revoking : t.recipes.revokePublicLink}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </PopoverContent>
     </Popover>
   )

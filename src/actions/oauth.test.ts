@@ -20,7 +20,7 @@ beforeEach(() => {
 function connected() {
   const clientId = crypto.randomUUID()
   db.insert(schema.oauthClient)
-    .values({ id: crypto.randomUUID(), clientId, redirectUris: [] })
+    .values({ id: crypto.randomUUID(), clientId, redirectUris: '[]' })
     .run()
   db.insert(schema.oauthConsent)
     .values({

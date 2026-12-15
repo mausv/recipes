@@ -166,7 +166,7 @@ export function RecipeForm({
     lines: lines.flatMap((l) => {
       const ingredient = byId.get(l.ingredientId)
       const quantity = Number(l.quantity)
-      return ingredient && quantity > 0
+      return ingredient && quantity > 0 && isKnownUnit(l.unit, ingredient.units)
         ? [{ grams: toGrams(quantity, l.unit, ingredient), ingredient }]
         : []
     }),
@@ -410,6 +410,7 @@ export function RecipeForm({
               {lines.map((line) => {
                 const ingredient = byId.get(line.ingredientId)
                 const issue = importIssue(line, ingredient)
+                const noteId = line.original === undefined ? undefined : `import-line-${line.key}`
                 return (
                   <li
                     key={line.key}
@@ -425,6 +426,7 @@ export function RecipeForm({
                       value={line.quantity}
                       onChange={(e) => updateLine(line.key, { quantity: e.target.value })}
                       aria-invalid={issue === 'noQuantity' || undefined}
+                      aria-describedby={noteId}
                       required
                     />
                     <Select
@@ -434,6 +436,7 @@ export function RecipeForm({
                       <SelectTrigger
                         aria-label={t.recipes.unit}
                         aria-invalid={issue === 'noUnit' || undefined}
+                        aria-describedby={noteId}
                         className="w-full"
                       >
                         <SelectValue>
@@ -464,6 +467,7 @@ export function RecipeForm({
                       value={line.ingredientId}
                       onChange={(id) => pickIngredient(line, id)}
                       invalid={issue === 'noMatch'}
+                      describedBy={noteId}
                       className="col-span-3 sm:col-span-1"
                     />
                     <Input
@@ -500,7 +504,7 @@ export function RecipeForm({
                       <X />
                     </Button>
                     {line.original !== undefined && (
-                      <div className="col-span-full text-[13px] leading-snug">
+                      <div id={noteId} className="col-span-full text-[13px] leading-snug">
                         <p className="text-muted-foreground">
                           {t.recipes.originalLine(line.original)}
                         </p>
@@ -673,12 +677,14 @@ function IngredientPicker({
   value,
   onChange,
   invalid,
+  describedBy,
   className,
 }: {
   library: IngredientWithUnits[]
   value: string
   onChange: (id: string) => void
   invalid?: boolean
+  describedBy?: string
   className?: string
 }) {
   const t = useT()
@@ -692,6 +698,7 @@ function IngredientPicker({
           <Button
             variant="outline"
             aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
             className={cn(
               'justify-between rounded-lg border-input px-3 text-base font-normal sm:h-10 sm:px-3 sm:text-sm',
               className

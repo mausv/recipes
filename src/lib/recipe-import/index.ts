@@ -2,7 +2,7 @@ import { saveImage } from '../images'
 import { listIngredients } from '../ingredients'
 import { parseIngredientLine, type ParsedLine } from './ingredient-line'
 import { extractRecipe } from './json-ld'
-import { matchIngredient } from './match'
+import { ingredientMatcher } from './match'
 import { type FetchDeps, fetchImage, fetchPage } from './safe-fetch'
 
 export type DraftLine = ParsedLine & { ingredient: { id: string; name: string } | null }
@@ -26,7 +26,7 @@ export async function importDraft(url: string, deps?: FetchDeps) {
   if (extracted.error !== undefined) return { error: extracted.error }
 
   const { recipe } = extracted
-  const library = listIngredients()
+  const matchIngredient = ingredientMatcher(listIngredients())
   const draft: RecipeDraft = {
     title: recipe.title,
     description: [recipe.description, `Source: ${page.url}`].filter(Boolean).join('\n\n'),
@@ -35,7 +35,7 @@ export async function importDraft(url: string, deps?: FetchDeps) {
     steps: recipe.steps,
     lines: recipe.ingredients.map((text) => {
       const parsed = parseIngredientLine(text)
-      const match = matchIngredient(parsed.name, library)
+      const match = matchIngredient(parsed.name)
       return { ...parsed, ingredient: match && { id: match.id, name: match.name } }
     }),
     imageUrl: recipe.imageUrl,

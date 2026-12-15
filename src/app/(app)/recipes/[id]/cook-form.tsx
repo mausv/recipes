@@ -15,16 +15,29 @@ import { localDate } from '@/lib/utils'
 export function CookForm({ recipeId }: { recipeId: string }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const [closed, setClosed] = useState(false)
 
   if (!open) {
     return (
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="outline" autoFocus={closed} onClick={() => setOpen(true)}>
         <CookingPot />
         {t.recipes.logCook}
       </Button>
     )
   }
-  return <CookEntryForm recipeId={recipeId} onClose={() => setOpen(false)} />
+  return (
+    <CookEntryForm
+      recipeId={recipeId}
+      onClose={() => {
+        setOpen(false)
+        setClosed(true)
+      }}
+    />
+  )
+}
+
+function focus(node: HTMLElement | null) {
+  node?.focus()
 }
 
 function CookEntryForm({ recipeId, onClose }: { recipeId: string; onClose: () => void }) {
@@ -50,7 +63,13 @@ function CookEntryForm({ recipeId, onClose }: { recipeId: string; onClose: () =>
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5 rounded-lg bg-secondary/60 p-4 sm:p-5">
+    <form
+      ref={focus}
+      tabIndex={-1}
+      aria-label={t.recipes.logCook}
+      onSubmit={submit}
+      className="space-y-5 rounded-lg bg-secondary/60 p-4 outline-none sm:p-5"
+    >
       <div className="space-y-1.5">
         <Label htmlFor="cooked-on">{t.recipes.cookedOn}</Label>
         <Input

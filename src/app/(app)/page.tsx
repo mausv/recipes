@@ -98,8 +98,8 @@ export default async function RecipesPage({ searchParams }: PageProps<'/'>) {
   return (
     <div className="space-y-6">
       <h1 className="sr-only">{t.recipes.title}</h1>
-      <div className="flex items-center gap-3">
-        <Form action="/" className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+        <Form action="/" className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             name="q"
@@ -118,7 +118,7 @@ export default async function RecipesPage({ searchParams }: PageProps<'/'>) {
           <Link2 />
           <span className="max-sm:sr-only">{t.recipes.import}</span>
         </Link>
-        <Link href="/recipes/new" className={buttonVariants()}>
+        <Link href="/recipes/new" className={cn(buttonVariants(), 'flex-1 sm:flex-none')}>
           <Plus />
           {t.recipes.newRecipe}
         </Link>
