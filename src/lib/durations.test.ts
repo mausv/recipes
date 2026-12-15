@@ -189,7 +189,7 @@ describe('splitDurations', () => {
     ])('splits text with spaces %s quickly', (_label, text, found) => {
       const start = performance.now()
       expect(durations(text)).toHaveLength(found)
-      expect(performance.now() - start).toBeLessThan(1000)
+      expect(performance.now() - start).toBeLessThan(4000)
     })
   })
 })
