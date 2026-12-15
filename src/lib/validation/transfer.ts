@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { dateSchema } from './meal-plan'
 import { focusSchema, recipeSchema } from './recipe'
 
 const id = z.string().min(1)
@@ -57,6 +58,17 @@ const exportRecipeSchema = z.object({
   notes: z.array(
     z.object({ authorName: z.string(), text: z.string().min(1), updatedAt: z.iso.datetime() })
   ),
+  favorite: z.boolean().optional(),
+  cooks: z
+    .array(
+      z.object({
+        cookedOn: dateSchema,
+        rating: z.int().min(1).max(5).nullable(),
+        note: z.string().min(1).nullable(),
+        createdAt: z.iso.datetime(),
+      })
+    )
+    .default([]),
 })
 
 const exportImageSchema = z.object({

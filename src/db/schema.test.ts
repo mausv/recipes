@@ -59,6 +59,9 @@ describe('migrations', () => {
     'recipe_share',
     'meal_plan_entry',
     'recipe_public_link',
+    'recipe_favorite',
+    'recipe_cook',
+    'recipe_search',
   ])('creates the %s table', (table) => {
     expect(tableNames()).toContain(table)
   })
@@ -170,6 +173,89 @@ describe('schema constraints', () => {
         .from(schema.recipePublicLink)
         .where(eq(schema.recipePublicLink.recipeId, recipe.id))
         .all()
+    ).toEqual([])
+  })
+
+  it('rejects a second favorite of the same recipe by the same user', () => {
+    const userId = insertUser().id
+    const recipe = db
+      .insert(schema.recipe)
+      .values({ title: 'Flan', createdById: userId })
+      .returning()
+      .get()
+    db.insert(schema.recipeFavorite).values({ userId, recipeId: recipe.id }).run()
+    expect(() =>
+      db.insert(schema.recipeFavorite).values({ userId, recipeId: recipe.id }).run()
+    ).toThrow(/UNIQUE/)
+  })
+
+  it('cascades recipe deletion to its favorites and cook entries', () => {
+    const userId = insertUser().id
+    const recipe = db
+      .insert(schema.recipe)
+      .values({ title: 'Mole', createdById: userId })
+      .returning()
+      .get()
+    db.insert(schema.recipeFavorite).values({ userId, recipeId: recipe.id }).run()
+    db.insert(schema.recipeCook)
+      .values({ userId, recipeId: recipe.id, cookedOn: '2026-01-01' })
+      .run()
+    db.delete(schema.recipe).where(eq(schema.recipe.id, recipe.id)).run()
+    expect(
+      db
+        .select()
+        .from(schema.recipeFavorite)
+        .where(eq(schema.recipeFavorite.recipeId, recipe.id))
+        .all()
+    ).toEqual([])
+    expect(
+      db.select().from(schema.recipeCook).where(eq(schema.recipeCook.recipeId, recipe.id)).all()
+    ).toEqual([])
+  })
+
+  it('cascades user deletion to their favorites and cook entries', () => {
+    const owner = insertUser().id
+    const cook = insertUser().id
+    const recipe = db
+      .insert(schema.recipe)
+      .values({ title: 'Pozole', createdById: owner })
+      .returning()
+      .get()
+    db.insert(schema.recipeFavorite).values({ userId: cook, recipeId: recipe.id }).run()
+    db.insert(schema.recipeCook)
+      .values({ userId: cook, recipeId: recipe.id, cookedOn: '2026-01-01' })
+      .run()
+    db.delete(schema.user).where(eq(schema.user.id, cook)).run()
+    expect(
+      db.select().from(schema.recipeFavorite).where(eq(schema.recipeFavorite.userId, cook)).all()
+    ).toEqual([])
+    expect(
+      db.select().from(schema.recipeCook).where(eq(schema.recipeCook.userId, cook)).all()
+    ).toEqual([])
+  })
+
+  it('removes a deleted recipe and its lines and steps from the search index', () => {
+    const userId = insertUser().id
+    const ingredient = insertIngredient(userId)
+    const recipe = db
+      .insert(schema.recipe)
+      .values({ title: 'Granola', createdById: userId })
+      .returning()
+      .get()
+    db.insert(schema.recipeIngredient)
+      .values({
+        recipeId: recipe.id,
+        ingredientId: ingredient.id,
+        quantity: 1,
+        unit: 'g',
+        grams: 1,
+        position: 0,
+      })
+      .run()
+    db.insert(schema.recipeStep).values({ recipeId: recipe.id, text: 'Bake', position: 0 }).run()
+    db.delete(schema.recipe).where(eq(schema.recipe.id, recipe.id)).run()
+    expect(
+      sqlite.prepare('select * from recipe_search where recipe_id = ?').all(recipe.id)
     ).toEqual([])
   })
 

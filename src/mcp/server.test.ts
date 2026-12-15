@@ -7,7 +7,8 @@ import { setupTestDb } from '@/test/db'
 
 const { db, schema, insertUser, insertGroup, insertRecipe, shareInto } = await setupTestDb()
 const { createMcpServer } = await import('./server')
-const { localDate, mondayOf } = await import('@/lib/meal-plan')
+const { mondayOf } = await import('@/lib/meal-plan')
+const { localDate } = await import('@/lib/utils')
 
 const user = insertUser()
 const friend = insertUser()
@@ -96,6 +97,7 @@ describe('mcp server', () => {
       'create_invite_link',
       'create_public_link',
       'create_recipe',
+      'delete_cook',
       'delete_ingredient',
       'delete_recipe',
       'get_ingredient',
@@ -109,6 +111,7 @@ describe('mcp server', () => {
       'list_recipe_shares',
       'list_recipes',
       'list_tags',
+      'log_cook',
       'lookup_nutrition',
       'move_bought_to_pantry',
       'move_meal',
@@ -118,6 +121,7 @@ describe('mcp server', () => {
       'revoke_public_link',
       'save_note',
       'search_ingredients',
+      'set_favorite',
       'set_pantry_item',
       'share_recipe',
       'unshare_recipe',
@@ -503,6 +507,136 @@ describe('mcp server', () => {
     })
     expect(String(fetch.mock.calls[0][0])).toContain('q=oats')
     vi.unstubAllGlobals()
+  })
+})
+
+const asFriend = await connect(friend.id)
+
+describe('mcp search, favorites and cook log', () => {
+  function sharedRecipe(title: string, values: Partial<typeof schema.recipe.$inferInsert> = {}) {
+    const recipe = insertRecipe(user.id, { title, ...values })
+    shareInto(recipe.id, home.id, user.id)
+    return recipe
+  }
+
+  it('finds a recipe by an ingredient name typed without accents', async () => {
+    const chile = await create('create_ingredient', { ...oatsInput, name: 'Chile jalapeño' })
+    const recipeId = await create('create_recipe', {
+      title: 'Pico de gallo',
+      servings: 2,
+      ingredients: [{ ingredientId: chile, quantity: 50, unit: 'g' }],
+      steps: [{ text: 'Chop finely' }],
+    })
+    expect(await call('list_recipes', { q: 'jalapeno' })).toMatchObject({
+      recipes: [{ id: recipeId }],
+    })
+    expect(await call('list_recipes', { q: 'gallo chop' })).toMatchObject({
+      recipes: [{ id: recipeId }],
+    })
+  })
+
+  it('sets and clears a favorite and filters list_recipes by it', async () => {
+    const recipe = sharedRecipe('Favorite flan')
+    expect(await call('set_favorite', { recipeId: recipe.id, favorite: true })).toEqual({})
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({ isFavorite: true })
+    expect(await call('list_recipes', { q: 'flan', favorites: true })).toMatchObject({
+      recipes: [{ id: recipe.id, isFavorite: true }],
+    })
+    await call('set_favorite', { recipeId: recipe.id, favorite: false })
+    expect(await call('list_recipes', { q: 'flan', favorites: true })).toEqual({ recipes: [] })
+  })
+
+  it('keeps a favorite private to the user who set it', async () => {
+    const recipe = sharedRecipe('Private pudding')
+    await call('set_favorite', { recipeId: recipe.id, favorite: true })
+    expect(await asFriend.call('get_recipe', { id: recipe.id })).toMatchObject({
+      isFavorite: false,
+    })
+    expect(
+      await asFriend.call('list_recipes', { q: 'pudding', favorites: true, groupId: home.id })
+    ).toEqual({ recipes: [] })
+  })
+
+  it('refuses to favorite a recipe the user cannot see', async () => {
+    const hidden = insertRecipe(insertUser().id, { title: 'Hidden halva' })
+    expect(await callError('set_favorite', { recipeId: hidden.id, favorite: true })).toEqual([
+      { type: 'text', text: 'Recipe not found' },
+    ])
+  })
+
+  it('logs a cook for today by default and shows it in get_recipe', async () => {
+    const recipe = sharedRecipe('Logged lasagna')
+    const id = await create('log_cook', { recipeId: recipe.id, rating: 4, note: 'Crispy edges' })
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({
+      cookSummary: {
+        count: 1,
+        lastCookedOn: localDate(new Date()),
+        averageRating: 4,
+        ratingCount: 1,
+      },
+      cooks: [
+        {
+          id,
+          cook: 'Ana',
+          isMine: true,
+          cookedOn: localDate(new Date()),
+          rating: 4,
+          note: 'Crispy edges',
+        },
+      ],
+    })
+  })
+
+  it('shows a cook logged by another member with their name', async () => {
+    const recipe = sharedRecipe('Shared shakshuka')
+    await asFriend.call('log_cook', { recipeId: recipe.id, cookedOn: '2026-01-02' })
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({
+      cooks: [{ cook: 'Ana', isMine: false, cookedOn: '2026-01-02', rating: null, note: null }],
+    })
+  })
+
+  it('refuses to log a cook on a recipe the user cannot see', async () => {
+    const hidden = insertRecipe(insertUser().id, { title: 'Hidden hummus' })
+    expect(await callError('log_cook', { recipeId: hidden.id })).toEqual([
+      { type: 'text', text: 'Recipe not found' },
+    ])
+  })
+
+  it('rejects a cook date more than a day in the future', async () => {
+    const recipe = sharedRecipe('Future fajitas')
+    const result = await client.callTool({
+      name: 'log_cook',
+      arguments: { recipeId: recipe.id, cookedOn: '2999-01-01' },
+    })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('The date can’t be in the future')
+  })
+
+  it('deletes only the caller’s own cook entries', async () => {
+    const recipe = sharedRecipe('Deleted dal')
+    const id = await asFriend.create('log_cook', { recipeId: recipe.id })
+    expect(await callError('delete_cook', { id })).toEqual([
+      { type: 'text', text: 'You can only delete your own entries' },
+    ])
+    expect(await asFriend.call('delete_cook', { id })).toEqual({ recipeId: recipe.id })
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({ cooks: [] })
+  })
+
+  it('sorts list_recipes by rating and reports the average', async () => {
+    const low = sharedRecipe('Rated risotto low')
+    const high = sharedRecipe('Rated risotto high')
+    await call('log_cook', { recipeId: low.id, rating: 2 })
+    await asFriend.call('log_cook', { recipeId: high.id, rating: 5 })
+    expect(await call('list_recipes', { q: 'rated risotto', sort: 'rating' })).toMatchObject({
+      recipes: [
+        { id: high.id, averageRating: 5 },
+        { id: low.id, averageRating: 2 },
+      ],
+    })
+  })
+
+  it('rejects an unknown sort', async () => {
+    await callError('list_recipes', { sort: 'spiciest' })
   })
 })
 

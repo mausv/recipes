@@ -20,6 +20,9 @@ export const errors: Record<string, string> = {
   'Write a note': 'Escribe una nota',
   'Keep the note to 200 characters': 'La nota debe tener máximo 200 caracteres',
   'Pick a recipe or write a note': 'Elige una receta o escribe una nota',
+  'The date can’t be in the future': 'La fecha no puede estar en el futuro',
+  'Rating must be a whole number from 1 to 5':
+    'La calificación debe ser un número entero del 1 al 5',
   'Nothing to change': 'No hay nada que cambiar',
   'Invalid image id': 'ID de imagen no válido',
   'Unsupported export version, expected version 1':
@@ -54,6 +57,8 @@ export const errors: Record<string, string> = {
   'Recipe not found': 'No se encontró la receta',
   'Comment not found': 'No se encontró el comentario',
   'You can only delete your own comments': 'Solo puedes borrar tus propios comentarios',
+  'Cook entry not found': 'No se encontró el registro',
+  'You can only delete your own entries': 'Solo puedes borrar tus propios registros',
   'Connection not found': 'No se encontró la conexión',
   'Unknown ingredient': 'Ingrediente desconocido',
   'Only the owner can delete or share this recipe':

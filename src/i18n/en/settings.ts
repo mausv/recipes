@@ -38,7 +38,7 @@ export const settings = {
   header: 'Header',
   export: 'Export',
   exportDescription:
-    'Download your recipes and the ingredient library as a JSON file, including comments and your notes.',
+    'Download your recipes and the ingredient library as a JSON file, including comments, your notes, favorites and cook log.',
   includeImages: 'Include images',
   downloadExport: 'Download export',
   import: 'Import',

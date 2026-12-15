@@ -7,6 +7,9 @@ Self-hosted recipe app for households: recipes with nutrition, a shared ingredie
 - Groups are households. Each group has its own meal plan, shopping list and pantry. You can belong to several and switch between them; every account starts with a personal one. Admins invite people with a 7-day invite link.
 - The meal plan has breakfast, lunch, dinner and snack slots per day, weeks starting Monday. Add a whole week to the shopping list in one go, scaled to each meal's servings.
 - Import a recipe from a web page's link: the app reads its schema.org recipe data, matches each ingredient line to the library and opens it for review before anything is saved.
+- Search matches words in titles, descriptions, tags, ingredients and steps, ignoring case and accents (`jalapeno` finds jalapeño); every word must match, as a word prefix. Results are ranked with title matches first.
+- Favorites are private to you: tap the heart on a recipe, then filter the list to your favorites.
+- Log each time you cook a recipe, with the date, an optional 1–5 star rating and a short note. Everyone who can see the recipe sees the log; only you can delete your entries. Cook mode can log it when you finish. Sort the list by newest, recently cooked, top rated or title.
 - Recipe quantities use built-in units (g, kg, oz, lb; ml, l, tsp, tbsp, cup, fl oz converted via the ingredient's density) or an ingredient's custom units, which override a built-in of the same name.
 
 ## Development
@@ -29,7 +32,7 @@ The SQLite database (`recipes.db`) and uploaded images live in `DATA_DIR` (defau
 
 ## Backup
 
-Settings → Export downloads your own recipes with the ingredients, comments and your notes as JSON, optionally with images. Group data (meal plan, shopping list, pantry) is not exported. Import the file on the same page to restore it as your recipes: merge updates matching records and adds the rest, replace wipes your recipes first.
+Settings → Export downloads your own recipes with the ingredients, comments, your notes, your favorites and your own cook log entries as JSON, optionally with images. Group data (meal plan, shopping list, pantry) is not exported. Import the file on the same page to restore it as your recipes: merge updates matching records and adds the rest, replace wipes your recipes first.
 
 ## Connect Claude (MCP)
 
@@ -53,7 +56,9 @@ For scripts, create an API key in Settings and send it as `Authorization: Bearer
 Tools for the meal plan, shopping list, pantry, `list_recipes` and `list_tags` take an optional `groupId`. It can be left out when you are in one group; with several, Claude calls `list_groups` and asks which one.
 
 - `list_groups`, `create_group`, `create_invite_link`, `leave_group`: your groups; invite links need an admin
-- `list_recipes`, `get_recipe`: search recipes (all, mine, or shared into the group); full recipe with nutrition, comments, your note and its public link (yours only)
+- `list_recipes`, `get_recipe`: search recipes (all, mine, or shared into the group; favorites only; sorted by newest, recently cooked, top rated or title); full recipe with nutrition, comments, your note, whether it's a favorite, the cook log and its public link (yours only)
+- `set_favorite`: favorite or unfavorite a recipe
+- `log_cook`, `delete_cook`: log that you cooked a recipe (date, optional rating and note); delete your own entries
 - `create_recipe`, `update_recipe`, `delete_recipe`: manage your recipes (lines reference library ingredients)
 - `share_recipe`, `unshare_recipe`, `list_recipe_shares`, `copy_recipe`: share your recipes into groups; copy any recipe you can see
 - `create_public_link`, `revoke_public_link`: a read-only link to one of your recipes for anyone, no account needed

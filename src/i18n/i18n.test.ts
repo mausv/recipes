@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dictionaries, isLocale, matchLocale } from '.'
-import { dateFormatter, intlLocale, unitLabel } from './format'
+import { dateFormatter, formatCalendarDate, formatRating, intlLocale, unitLabel } from './format'
 import { BUILT_IN_UNITS } from '@/lib/units'
 
 function shape(value: unknown): unknown {
@@ -99,5 +99,20 @@ describe('dateFormatter', () => {
     expect(dateFormatter('es', { dateStyle: 'long', timeZone: 'UTC' }).format(date)).toBe(
       '18 de octubre de 2026'
     )
+  })
+})
+
+describe('formatRating', () => {
+  it('shows one decimal in the locale’s format', () => {
+    expect(formatRating(4, 'en')).toBe('4.0')
+    expect(formatRating(13 / 3, 'en')).toBe('4.3')
+    expect(formatRating(4.25, 'es')).toBe('4.3')
+  })
+})
+
+describe('formatCalendarDate', () => {
+  it('formats a calendar date without shifting it across time zones', () => {
+    expect(formatCalendarDate('2026-01-01', 'en')).toBe('Jan 1, 2026')
+    expect(formatCalendarDate('2026-12-31', 'es')).toBe('31 dic 2026')
   })
 })

@@ -4,6 +4,7 @@ import {
   BellRing,
   ChevronLeft,
   ChevronRight,
+  CookingPot,
   ListChecks,
   Pause,
   Play,
@@ -12,7 +13,10 @@ import {
 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useRouter } from 'next/navigation'
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react'
+import { logCook } from '@/actions/cooks'
+import { RatingInput } from '@/components/star-rating'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -24,7 +28,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
-import { useT } from '@/i18n/client'
+import { useT, useTError } from '@/i18n/client'
 import {
   type CookSession,
   cookSessionKey,
@@ -44,7 +48,7 @@ import {
   type Timer,
   tickTimers,
 } from '@/lib/timers'
-import { cn } from '@/lib/utils'
+import { cn, localDate } from '@/lib/utils'
 
 type Step = {
   id: string
@@ -153,6 +157,11 @@ export function CookMode({
   steps: Step[]
 }) {
   const t = useT()
+  const tError = useTError()
+  const router = useRouter()
+  const [rating, setRating] = useState<number | null>(null)
+  const [logError, setLogError] = useState<string | null>(null)
+  const [logging, startLogging] = useTransition()
   const key = cookSessionKey(recipeId)
   const stepCount = steps.length
   const session = parseCookSession(
@@ -224,6 +233,19 @@ export function CookMode({
   function resume(id: string) {
     unlockAudio()
     updateTimers((timers, at) => resumeTimer(timers, id, at))
+  }
+
+  function markCooked() {
+    setLogError(null)
+    startLogging(async () => {
+      const result = await logCook({ recipeId, cookedOn: localDate(new Date()), rating })
+      if (result.error !== undefined) {
+        setLogError(tError(result.error))
+        return
+      }
+      sessionStorage.removeItem(key)
+      router.push(recipeHref)
+    })
   }
 
   const ingredients = (
@@ -402,13 +424,27 @@ export function CookMode({
                 {stepCount > 0 && (
                   <p className="mt-3 text-[17px] text-muted-foreground">{t.cook.doneHint}</p>
                 )}
-                <Link
-                  href={recipeHref}
-                  onClick={() => sessionStorage.removeItem(key)}
-                  className={cn(buttonVariants({ size: 'lg' }), 'mt-8')}
-                >
-                  {t.cook.backToRecipe}
-                </Link>
+                <div className="mt-8">
+                  <RatingInput value={rating} onChange={setRating} legend={t.cook.howWasIt} />
+                </div>
+                {logError && (
+                  <p role="alert" className="mt-4 text-sm text-destructive">
+                    {logError}
+                  </p>
+                )}
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Button size="lg" disabled={logging} onClick={markCooked}>
+                    <CookingPot className="size-5" />
+                    {logging ? t.common.saving : t.cook.markCooked}
+                  </Button>
+                  <Link
+                    href={recipeHref}
+                    onClick={() => sessionStorage.removeItem(key)}
+                    className={buttonVariants({ size: 'lg', variant: 'outline' })}
+                  >
+                    {t.cook.backToRecipe}
+                  </Link>
+                </div>
               </div>
             )}
           </div>

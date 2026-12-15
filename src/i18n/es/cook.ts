@@ -28,4 +28,6 @@ export const cook: typeof en = {
   doneTitle: 'Terminaste todos los pasos',
   doneHint: 'Buen provecho.',
   backToRecipe: 'Volver a la receta',
+  howWasIt: '¿Qué tal quedó? Opcional.',
+  markCooked: 'Marcar como cocinada',
 }

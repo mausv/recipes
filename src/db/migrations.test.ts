@@ -132,6 +132,78 @@ describe('0005_image_focus', () => {
   })
 })
 
+describe('0007_favorites_cooks', () => {
+  it('keeps existing recipes and starts without favorites or cook entries', () => {
+    const file = path.join(dir, 'favorites-cooks.db')
+    const before = openDatabase(file, migrationsUpTo('0006_public_link'))
+    before.exec(`
+      insert into user (id, name, email) values ('u1', 'Ana', 'ana@example.com');
+      insert into recipe (id, title, created_by_id) values ('r1', 'Toast', 'u1');
+    `)
+    before.close()
+    const sqlite = openDatabase(file, migrationsFolder)
+    expect(all(sqlite, 'select id, title from recipe')).toEqual([{ id: 'r1', title: 'Toast' }])
+    expect(all(sqlite, 'select * from recipe_favorite')).toEqual([])
+    expect(all(sqlite, 'select * from recipe_cook')).toEqual([])
+    sqlite.close()
+  })
+})
+
+describe('0008_recipe_search', () => {
+  let sqlite: Database.Database
+
+  function search(query: string) {
+    return sqlite
+      .prepare<[string], { recipe_id: string }>(
+        'select recipe_id from recipe_search where recipe_search match ? order by recipe_id'
+      )
+      .all(query)
+      .map((row) => row.recipe_id)
+  }
+
+  beforeAll(() => {
+    const file = path.join(dir, 'search.db')
+    const before = openDatabase(file, migrationsUpTo('0007_favorites_cooks'))
+    before.exec(`
+      insert into user (id, name, email) values ('u1', 'Ana', 'ana@example.com');
+      insert into ingredient (id, name, kcal, protein, carbs, fat, created_by_id)
+        values ('i1', 'Jalapeño', 30, 1, 6, 0, 'u1');
+      insert into recipe (id, title, description, tags, created_by_id) values
+        ('r1', 'Salsa verde', 'Bright and sharp', '["mexicana"]', 'u1'),
+        ('r2', 'Plain toast', null, '[]', 'u1');
+      insert into recipe_ingredient (id, recipe_id, ingredient_id, quantity, unit, grams, position)
+        values ('l1', 'r1', 'i1', 2, 'g', 2, 0);
+      insert into recipe_step (id, recipe_id, text, position) values ('s1', 'r1', 'Blend with limón', 0);
+    `)
+    before.close()
+    sqlite = openDatabase(file, migrationsFolder)
+  })
+
+  afterAll(() => sqlite.close())
+
+  it('indexes every recipe that existed before the migration', () => {
+    expect(all(sqlite, 'select recipe_id from recipe_search order by recipe_id')).toEqual([
+      { recipe_id: 'r1' },
+      { recipe_id: 'r2' },
+    ])
+  })
+
+  it('backfills the title, description, tags, ingredient names and steps', () => {
+    for (const word of ['"salsa"', '"sharp"', '"mexicana"', '"jalapeno"', '"limon"']) {
+      expect(search(word)).toEqual(['r1'])
+    }
+  })
+
+  it('keeps recipes without a description, tags, lines or steps searchable by title', () => {
+    expect(search('"toast"')).toEqual(['r2'])
+  })
+
+  it('indexes recipes added after the migration', () => {
+    sqlite.exec(`insert into recipe (id, title, created_by_id) values ('r3', 'Tortilla', 'u1')`)
+    expect(search('"tortilla"')).toEqual(['r3'])
+  })
+})
+
 describe('0006_public_link', () => {
   it('keeps existing recipes and starts without public links', () => {
     const file = path.join(dir, 'public-link.db')

@@ -17,6 +17,20 @@ export function dateFormatter(locale: Locale, options: Intl.DateTimeFormatOption
   return new Intl.DateTimeFormat(intlLocales[locale], options)
 }
 
+export function formatRating(rating: number, locale: Locale) {
+  return rating.toLocaleString(intlLocales[locale], {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
+}
+
+export function formatCalendarDate(date: string, locale: Locale) {
+  return new Intl.DateTimeFormat(intlLocales[locale], {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`))
+}
+
 export function unitLabel(unit: string, locale: Locale) {
   return (locale === 'es' && spanishUnits.get(unit)) || unit
 }

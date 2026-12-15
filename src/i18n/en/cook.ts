@@ -26,4 +26,6 @@ export const cook = {
   doneTitle: 'That’s every step',
   doneHint: 'Enjoy the meal.',
   backToRecipe: 'Back to the recipe',
+  howWasIt: 'How was it? Optional.',
+  markCooked: 'Mark as cooked',
 }

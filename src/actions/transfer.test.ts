@@ -55,6 +55,7 @@ function exportDoc(recipeLines: ExportDoc['recipes'][number]['ingredients'] = []
         steps: [],
         comments: [],
         notes: [],
+        cooks: [],
       },
     ],
   }

@@ -57,11 +57,6 @@ export function isToday(date: string, today: string) {
   return date === today
 }
 
-export function localDate(now: Date) {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
 type EntryBase = {
   id: string
   date: string

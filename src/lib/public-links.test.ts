@@ -342,6 +342,24 @@ describe('getPublicRecipe', () => {
       expect(json).not.toContain(hidden)
     }
   })
+
+  it('leaves out the cook log and favorites', () => {
+    const { recipe, token } = linked()
+    db.insert(schema.recipeCook)
+      .values({
+        recipeId: recipe.id,
+        userId: member.id,
+        cookedOn: '2026-11-30',
+        rating: 5,
+        note: 'Secret cook note',
+      })
+      .run()
+    db.insert(schema.recipeFavorite).values({ recipeId: recipe.id, userId: member.id }).run()
+    const json = JSON.stringify(found(token))
+    for (const hidden of ['Secret cook note', '2026-11-30', 'cookedOn', 'rating', 'avorite']) {
+      expect(json).not.toContain(hidden)
+    }
+  })
 })
 
 describe('isPublicImage', () => {
