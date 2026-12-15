@@ -12,7 +12,12 @@ import { useLocale, useT, useTError } from '@/i18n/client'
 import { dateFormatter } from '@/i18n/format'
 
 type ApiKeyRow = { id: string; name: string; createdAt: Date; lastUsedAt: Date | null }
-type ConnectionRow = { clientId: string; name: string | null; connectedAt: Date }
+type ConnectionRow = {
+  clientId: string
+  name: string | null
+  redirectHosts: string[]
+  connectedAt: Date
+}
 
 export function CopyBlock({ label, text }: { label: string; text: string }) {
   const t = useT()
@@ -133,6 +138,9 @@ export function ConnectClaudeCard({
                     <p className="font-medium">{c.name ?? t.settings.unnamedApp}</p>
                     <p className="text-sm text-muted-foreground">
                       {t.settings.connected(keyDate.format(c.connectedAt))}
+                    </p>
+                    <p className="text-sm break-all text-muted-foreground">
+                      {t.settings.redirectsTo(c.redirectHosts.join(', '))}
                     </p>
                   </div>
                   <RevokeButton

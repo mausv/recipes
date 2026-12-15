@@ -15,9 +15,11 @@ import {
 import { getT } from '@/lib/i18n-server'
 import { groupByCategory, listIngredients } from '@/lib/ingredients'
 import { formatGrams, formatKcal } from '@/lib/nutrition'
+import { requireUser } from '@/lib/session'
 import { SourceBadge } from './source-badge'
 
 export default async function IngredientsPage({ searchParams }: PageProps<'/ingredients'>) {
+  await requireUser()
   const { q } = await searchParams
   const query = typeof q === 'string' ? q.trim() : ''
   const ingredients = listIngredients(query)

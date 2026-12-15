@@ -123,7 +123,23 @@ const zodDetail = (message: string) =>
     'Dato no válido: se esperaba $1 y llegó $2'
   )
 
+const hiddenRecipes = (count: string) =>
+  `${count} ${count === '1' ? 'receta' : 'recetas'} que no puedes ver`
+
 export const errorPatterns: [RegExp, (...groups: string[]) => string][] = [
+  [
+    /^Used by (.+) and (\d+) recipes? you can’t see\. Remove it from those recipes first\.$/,
+    (titles, count) =>
+      `Se usa en ${titles} y ${hiddenRecipes(count)}. Quítalo de esas recetas primero.`,
+  ],
+  [
+    /^Used by (\d+) recipes? you can’t see\. Remove it from those recipes first\.$/,
+    (count) => `Se usa en ${hiddenRecipes(count)}. Quítalo de esas recetas primero.`,
+  ],
+  [
+    /^Unit "(.+)" is used by (\d+) recipes? you can’t see$/,
+    (unit, count) => `La unidad "${unit}" se usa en ${hiddenRecipes(count)}`,
+  ],
   [
     /^Used by (.+)\. Remove it from those recipes first\.$/,
     (titles) => `Se usa en ${titles}. Quítalo de esas recetas primero.`,

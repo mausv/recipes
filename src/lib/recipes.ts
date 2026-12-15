@@ -205,9 +205,30 @@ function referencedImageIds(coverImageId: string | null, steps: { imageId: strin
   return [coverImageId, ...steps.map((s) => s.imageId)].filter((id) => id !== null)
 }
 
+function usableImages(imageIds: string[], recipeId?: string) {
+  const ids = [...new Set(imageIds)]
+  if (!ids.length) return true
+  const found = db
+    .select({ id: image.id })
+    .from(image)
+    .where(
+      and(
+        inArray(image.id, ids),
+        or(isNull(image.recipeId), recipeId ? eq(image.recipeId, recipeId) : undefined)
+      )
+    )
+    .all()
+  return found.length === ids.length
+}
+
+const INVALID_IMAGE = 'Invalid image id'
+
 export function createRecipe(userId: string, { ingredients, steps, ...values }: RecipeData) {
   const resolved = resolveGrams(ingredients)
   if (resolved.error !== undefined) return { error: resolved.error }
+  if (!usableImages(referencedImageIds(values.coverImageId, steps))) {
+    return { error: INVALID_IMAGE }
+  }
 
   const id = db.transaction((tx) => {
     const { id } = tx
@@ -245,6 +266,8 @@ export async function updateRecipe(
   if (!canViewRecipe(userId, id)) return { error: 'Recipe not found' }
   const resolved = resolveGrams(ingredients)
   if (resolved.error !== undefined) return { error: resolved.error }
+  const imageIds = referencedImageIds(values.coverImageId, steps)
+  if (!usableImages(imageIds, id)) return { error: INVALID_IMAGE }
 
   const current = db.query.recipe
     .findFirst({
@@ -265,7 +288,6 @@ export async function updateRecipe(
     }
   })
 
-  const imageIds = referencedImageIds(values.coverImageId, steps)
   db.transaction((tx) => {
     tx.update(recipe)
       .set({
@@ -318,6 +340,7 @@ export async function setCoverImage(recipeId: string, userId: string, imageId: s
     .where(eq(recipe.id, recipeId))
     .get()
   if (!current) return { error: 'Recipe not found' }
+  if (imageId && !usableImages([imageId], recipeId)) return { error: INVALID_IMAGE }
 
   db.transaction((tx) => {
     tx.update(recipe)
@@ -338,12 +361,17 @@ export async function setCoverImage(recipeId: string, userId: string, imageId: s
 
   const previous = current.coverImageId
   if (previous && previous !== imageId) {
+    const owned = db
+      .select({ id: image.id })
+      .from(image)
+      .where(and(eq(image.id, previous), eq(image.recipeId, recipeId)))
+      .get()
     const usedByStep = db
       .select({ id: recipeStep.id })
       .from(recipeStep)
       .where(eq(recipeStep.imageId, previous))
       .get()
-    if (!usedByStep) await deleteImage(previous)
+    if (owned && !usedByStep) await deleteImage(previous)
   }
   return {}
 }

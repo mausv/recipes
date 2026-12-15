@@ -8,7 +8,7 @@ import {
   recipeIngredient,
   shoppingItem,
 } from '@/db/schema'
-import { canViewRecipe } from './access'
+import { canViewRecipe, visibleRecipeFilter } from './access'
 import { addDays } from './meal-plan'
 import { applyPantry, mergeNeeds, scaleIngredientLines } from './shopping'
 import { isKnownUnit, toGrams } from './units'
@@ -20,7 +20,7 @@ function findIngredient(id: string) {
     .sync()
 }
 
-export function getShoppingList(groupId: string) {
+export function getShoppingList(groupId: string, userId: string) {
   const items = db
     .select({
       id: shoppingItem.id,
@@ -29,12 +29,12 @@ export function getShoppingList(groupId: string) {
       grams: shoppingItem.grams,
       quantity: shoppingItem.quantity,
       unit: shoppingItem.unit,
-      recipeId: shoppingItem.recipeId,
+      recipeId: recipe.id,
       checked: shoppingItem.checked,
       recipe: { id: recipe.id, title: recipe.title },
     })
     .from(shoppingItem)
-    .leftJoin(recipe, eq(recipe.id, shoppingItem.recipeId))
+    .leftJoin(recipe, and(eq(recipe.id, shoppingItem.recipeId), visibleRecipeFilter(userId)))
     .where(eq(shoppingItem.groupId, groupId))
     .orderBy(asc(shoppingItem.name), asc(shoppingItem.createdAt))
     .all()

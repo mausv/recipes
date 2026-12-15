@@ -38,7 +38,7 @@ describe('getShoppingList', () => {
       .values({ groupId: home.id, ingredientId: oats.id, grams: 50 })
       .run()
 
-    const { needs } = getShoppingList(home.id)
+    const { needs } = getShoppingList(home.id, user.id)
     expect(needs).toMatchObject([
       {
         ingredientId: oats.id,
@@ -51,9 +51,59 @@ describe('getShoppingList', () => {
     expect(needs[0].lines.flatMap((l) => (l.recipe ? [l.recipe.title] : []))).toEqual(['Porridge'])
   })
 
+  it('names a recipe shared with the viewer', () => {
+    const friend = insertUser()
+    const shared = insertRecipe(friend.id, { title: 'Friend’s stew' })
+    shareInto(shared.id, insertGroup('Shared', [friend.id, user.id]).id, friend.id)
+    db.insert(schema.shoppingItem)
+      .values({
+        groupId: home.id,
+        ingredientId: oats.id,
+        name: 'Oats',
+        grams: 10,
+        recipeId: shared.id,
+      })
+      .run()
+    const [need] = getShoppingList(home.id, user.id).needs
+    expect(need.recipeIds).toEqual([shared.id])
+    expect(need.lines[0].recipe).toEqual({ id: shared.id, title: 'Friend’s stew' })
+  })
+
+  it('hides the id and title of a recipe the viewer cannot see', () => {
+    const hidden = insertRecipe(insertUser().id, { title: 'Secret stew' })
+    db.insert(schema.shoppingItem)
+      .values({
+        groupId: home.id,
+        ingredientId: oats.id,
+        name: 'Oats',
+        grams: 10,
+        recipeId: hidden.id,
+      })
+      .run()
+    const [need] = getShoppingList(home.id, user.id).needs
+    expect(need.recipeIds).toEqual([])
+    expect(need.lines[0]).toMatchObject({ recipeId: null, recipe: null })
+  })
+
+  it('keeps the amounts of lines from a recipe the viewer cannot see', () => {
+    const hidden = insertRecipe(insertUser().id, { title: 'Secret stew' })
+    db.insert(schema.shoppingItem)
+      .values([
+        { groupId: home.id, ingredientId: oats.id, name: 'Oats', grams: 10, recipeId: hidden.id },
+        { groupId: home.id, ingredientId: oats.id, name: 'Oats', grams: 5, recipeId: porridge.id },
+      ])
+      .run()
+    expect(getShoppingList(home.id, user.id).needs).toMatchObject([
+      { ingredientId: oats.id, neededGrams: 15, recipeIds: [porridge.id] },
+    ])
+  })
+
   it('returns free-text items separately', () => {
     db.insert(schema.shoppingItem).values({ groupId: home.id, name: 'Soap' }).run()
-    expect(getShoppingList(home.id)).toMatchObject({ needs: [], freeText: [{ name: 'Soap' }] })
+    expect(getShoppingList(home.id, user.id)).toMatchObject({
+      needs: [],
+      freeText: [{ name: 'Soap' }],
+    })
   })
 
   it('returns the pantry sorted by ingredient name', () => {
@@ -63,7 +113,7 @@ describe('getShoppingList', () => {
         { groupId: home.id, ingredientId: milk.id, grams: null },
       ])
       .run()
-    expect(getShoppingList(home.id).pantry).toEqual([
+    expect(getShoppingList(home.id, user.id).pantry).toEqual([
       { ingredientId: milk.id, grams: null, name: 'Milk', brand: null },
       { ingredientId: oats.id, grams: 10, name: 'Oats', brand: null },
     ])
@@ -78,13 +128,13 @@ describe('addShoppingItem', () => {
       unit: null,
       ingredientId: null,
     })
-    expect(result).toEqual({ id: getShoppingList(home.id).freeText[0].id })
+    expect(result).toEqual({ id: getShoppingList(home.id, user.id).freeText[0].id })
   })
 
   it('resolves grams for a linked ingredient measured in cups', () => {
     const flour = insertIngredient(user.id, { name: 'Flour', density: 0.5 })
     addShoppingItem(home.id, { name: 'Flour', quantity: 2, unit: 'cup', ingredientId: flour.id })
-    expect(getShoppingList(home.id).needs).toMatchObject([
+    expect(getShoppingList(home.id, user.id).needs).toMatchObject([
       { ingredientId: flour.id, neededGrams: 240 },
     ])
   })
@@ -102,28 +152,28 @@ describe('group scoping', () => {
 
   it('keeps each group’s shopping list separate', () => {
     soap(home.id)
-    expect(getShoppingList(cabin.id).freeText).toEqual([])
+    expect(getShoppingList(cabin.id, user.id).freeText).toEqual([])
   })
 
   it('keeps each group’s pantry separate', () => {
     setPantryItem(home.id, { ingredientId: oats.id, grams: 100 })
     setPantryItem(cabin.id, { ingredientId: oats.id, grams: 5 })
-    expect(getShoppingList(home.id).pantry).toMatchObject([{ grams: 100 }])
-    expect(getShoppingList(cabin.id).pantry).toMatchObject([{ grams: 5 }])
+    expect(getShoppingList(home.id, user.id).pantry).toMatchObject([{ grams: 100 }])
+    expect(getShoppingList(cabin.id, user.id).pantry).toMatchObject([{ grams: 5 }])
   })
 
   it('does not check items of another group', () => {
     const item = soap(home.id)
     if ('error' in item) throw new Error(item.error)
     setShoppingItemsChecked(cabin.id, [item.id], true)
-    expect(getShoppingList(home.id).freeText[0].checked).toBe(false)
+    expect(getShoppingList(home.id, user.id).freeText[0].checked).toBe(false)
   })
 
   it('clears only the given group’s list', () => {
     soap(home.id)
     soap(cabin.id)
     clearShoppingList(cabin.id)
-    expect(getShoppingList(home.id).freeText).toHaveLength(1)
+    expect(getShoppingList(home.id, user.id).freeText).toHaveLength(1)
   })
 
   it('moves bought items into the same group’s pantry', () => {
@@ -131,8 +181,10 @@ describe('group scoping', () => {
       .values({ groupId: cabin.id, ingredientId: oats.id, name: 'Oats', grams: 30, checked: true })
       .run()
     moveBoughtToPantry(cabin.id)
-    expect(getShoppingList(cabin.id).pantry).toMatchObject([{ ingredientId: oats.id, grams: 30 }])
-    expect(getShoppingList(home.id).pantry).toEqual([])
+    expect(getShoppingList(cabin.id, user.id).pantry).toMatchObject([
+      { ingredientId: oats.id, grams: 30 },
+    ])
+    expect(getShoppingList(home.id, user.id).pantry).toEqual([])
   })
 })
 
@@ -235,7 +287,7 @@ describe('addWeekToShoppingList', () => {
   it('adds the lines to the given group', () => {
     plan({ recipeId: stew.id })
     addWeekToShoppingList(home.id, user.id, MONDAY)
-    expect(getShoppingList(home.id).needs).toMatchObject([{ ingredientId: oats.id }])
+    expect(getShoppingList(home.id, user.id).needs).toMatchObject([{ ingredientId: oats.id }])
   })
 
   it('skips recipes the user cannot view and counts them', () => {

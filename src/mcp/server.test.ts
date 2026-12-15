@@ -80,6 +80,12 @@ describe('mcp server', () => {
     expect(client.getInstructions()).toContain('call list_groups first')
   })
 
+  it('says shared recipes can be edited and only delete and share are owner-only', () => {
+    expect(client.getInstructions()).toContain(
+      'can edit all of them; only the owner can delete or share a recipe'
+    )
+  })
+
   it('lists every tool', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -667,6 +673,18 @@ describe('mcp group scoping', () => {
     expect(await asCook.call('get_shopping_list', { groupId: kitchen.id })).toMatchObject({
       freeText: [],
     })
+  })
+
+  it('leaves out recipes the caller cannot see from the shopping list', async () => {
+    const hidden = insertRecipe(friend.id, { title: 'Friend’s secret stew' })
+    db.insert(schema.shoppingItem)
+      .values({ groupId: cabin.id, name: 'Stock', recipeId: hidden.id })
+      .run()
+    const list = await asCook.call('get_shopping_list', { groupId: cabin.id })
+    expect(list.freeText).toContainEqual(
+      expect.objectContaining({ name: 'Stock', recipeId: null, recipe: null })
+    )
+    expect(JSON.stringify(list)).not.toContain('Friend’s secret stew')
   })
 
   it('refuses a groupId the caller is not a member of', async () => {

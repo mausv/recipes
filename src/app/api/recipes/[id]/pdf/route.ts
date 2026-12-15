@@ -44,6 +44,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<'/api/recipes/
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': attachment(recipe.title),
+      'Cache-Control': 'private, no-store',
     },
   })
 }

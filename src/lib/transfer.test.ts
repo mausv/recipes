@@ -465,6 +465,16 @@ describe('buildExport', () => {
     expect(doc.images).toEqual([])
   })
 
+  it('leaves out an image that belongs to another user’s recipe', async () => {
+    const { toast, cover } = await seed()
+    db.update(schema.recipe)
+      .set({ coverImageId: cover.id })
+      .where(eq(schema.recipe.id, toast.id))
+      .run()
+    const doc = await buildExport({ userId: ben.id, recipeIds: [toast.id], includeImages: true })
+    expect(doc.images).toEqual([])
+  })
+
   it('produces a document that passes validation', async () => {
     await seed()
     const doc = await buildExport({ userId: ana.id, includeImages: true })

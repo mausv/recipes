@@ -1,6 +1,7 @@
 import { asc, eq, isNotNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { ingredient, ingredientUnit, recipe, recipeIngredient } from '@/db/schema'
+import { visibleRecipeFilter } from './access'
 import { isKnownUnit, toGrams } from './units'
 import { likePattern } from './utils'
 import type { IngredientData } from './validation/ingredient'
@@ -63,7 +64,15 @@ export function createIngredient(userId: string, { units, ...values }: Ingredien
   })
 }
 
-export function updateIngredient(id: string, { units, ...values }: IngredientData) {
+function visibleTo(userId: string) {
+  return sql<boolean>`${visibleRecipeFilter(userId)}`.mapWith(Boolean)
+}
+
+function hiddenRecipes(count: number) {
+  return `${count} ${count === 1 ? 'recipe' : 'recipes'} you can’t see`
+}
+
+export function updateIngredient(userId: string, id: string, { units, ...values }: IngredientData) {
   const existing = db
     .select({ id: ingredient.id })
     .from(ingredient)
@@ -74,17 +83,22 @@ export function updateIngredient(id: string, { units, ...values }: IngredientDat
   const lines = db
     .select({
       id: recipeIngredient.id,
+      recipeId: recipeIngredient.recipeId,
       quantity: recipeIngredient.quantity,
       unit: recipeIngredient.unit,
       title: recipe.title,
+      visible: visibleTo(userId),
     })
     .from(recipeIngredient)
     .innerJoin(recipe, eq(recipe.id, recipeIngredient.recipeId))
     .where(eq(recipeIngredient.ingredientId, id))
     .all()
-  const orphaned = lines.find((l) => !isKnownUnit(l.unit, units))
-  if (orphaned) {
-    return { error: `Unit "${orphaned.unit}" is used by ${orphaned.title}` }
+  const orphaned = lines.filter((l) => !isKnownUnit(l.unit, units))
+  if (orphaned.length) {
+    const shown = orphaned.find((l) => l.visible)
+    if (shown) return { error: `Unit "${shown.unit}" is used by ${shown.title}` }
+    const hidden = new Set(orphaned.map((l) => l.recipeId)).size
+    return { error: `Unit "${orphaned[0].unit}" is used by ${hiddenRecipes(hidden)}` }
   }
 
   db.transaction((tx) => {
@@ -103,17 +117,24 @@ export function updateIngredient(id: string, { units, ...values }: IngredientDat
   return { id }
 }
 
-export function deleteIngredient(id: string) {
+export function deleteIngredient(userId: string, id: string) {
   const usedBy = db
-    .selectDistinct({ title: recipe.title })
+    .selectDistinct({ id: recipe.id, title: recipe.title, visible: visibleTo(userId) })
     .from(recipeIngredient)
     .innerJoin(recipe, eq(recipe.id, recipeIngredient.recipeId))
     .where(eq(recipeIngredient.ingredientId, id))
+    .orderBy(asc(recipe.title))
     .all()
   if (usedBy.length) {
-    return {
-      error: `Used by ${usedBy.map((r) => r.title).join(', ')}. Remove it from those recipes first.`,
-    }
+    const visible = usedBy.filter((r) => r.visible)
+    const hidden = usedBy.length - visible.length
+    const names = [
+      [...new Set(visible.map((r) => r.title))].join(', '),
+      hidden ? hiddenRecipes(hidden) : '',
+    ]
+      .filter(Boolean)
+      .join(' and ')
+    return { error: `Used by ${names}. Remove it from those recipes first.` }
   }
 
   db.delete(ingredient).where(eq(ingredient.id, id)).run()

@@ -82,7 +82,15 @@ export async function buildExport({
         db
           .select({ id: image.id, width: image.width, height: image.height })
           .from(image)
-          .where(inArray(image.id, imageIds))
+          .where(
+            and(
+              inArray(image.id, imageIds),
+              inArray(
+                image.recipeId,
+                recipes.map((r) => r.id)
+              )
+            )
+          )
           .all()
           .map(async (row) => ({
             ...row,

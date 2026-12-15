@@ -517,6 +517,99 @@ describe('owner-only changes', () => {
   })
 })
 
+describe('image references', () => {
+  const other = insertUser()
+
+  async function othersImage() {
+    const photo = await saveImage(await pngBuffer())
+    const recipe = insertRecipe(other.id, { title: 'Private', coverImageId: photo.id })
+    db.update(schema.image).set({ recipeId: recipe.id }).where(eq(schema.image.id, photo.id)).run()
+    return photo.id
+  }
+
+  function imageRow(id: string) {
+    return db.select().from(schema.image).where(eq(schema.image.id, id)).get()
+  }
+
+  function created(values: Partial<RecipeData> = {}) {
+    const result = createRecipe(user.id, { ...emptyRecipe, ...values })
+    if (result.error !== undefined) throw new Error(result.error)
+    return result.id
+  }
+
+  it('attaches a fresh upload used as the cover on create', async () => {
+    const photo = await saveImage(await pngBuffer())
+    const id = created({ coverImageId: photo.id })
+    expect(imageRow(photo.id)?.recipeId).toBe(id)
+  })
+
+  it('refuses to create a recipe with another recipe’s image as the cover', async () => {
+    const photo = await othersImage()
+    expect(createRecipe(user.id, { ...emptyRecipe, coverImageId: photo })).toEqual({
+      error: 'Invalid image id',
+    })
+  })
+
+  it('refuses to create a recipe with another recipe’s image on a step', async () => {
+    const photo = await othersImage()
+    expect(
+      createRecipe(user.id, { ...emptyRecipe, steps: [{ text: 'Plate', imageId: photo }] })
+    ).toEqual({ error: 'Invalid image id' })
+  })
+
+  it('refuses an image id that does not exist', () => {
+    expect(createRecipe(user.id, { ...emptyRecipe, coverImageId: 'missing' })).toEqual({
+      error: 'Invalid image id',
+    })
+  })
+
+  it('refuses to update a recipe to use another recipe’s image', async () => {
+    const id = created()
+    const photo = await othersImage()
+    expect(await updateRecipe(id, user.id, { ...emptyRecipe, coverImageId: photo })).toEqual({
+      error: 'Invalid image id',
+    })
+    expect(imageRow(photo)?.recipeId).not.toBe(id)
+  })
+
+  it('keeps accepting the recipe’s own images on update', async () => {
+    const cover = await saveImage(await pngBuffer())
+    const step = await saveImage(await pngBuffer())
+    const id = created({ coverImageId: cover.id, steps: [{ text: 'Plate', imageId: step.id }] })
+    expect(
+      await updateRecipe(id, user.id, {
+        ...emptyRecipe,
+        coverImageId: cover.id,
+        steps: [{ text: 'Plate', imageId: step.id }],
+      })
+    ).toEqual({ id })
+  })
+
+  it('refuses to set another recipe’s image as the cover', async () => {
+    const id = created()
+    const photo = await othersImage()
+    expect(await setCoverImage(id, user.id, photo)).toEqual({ error: 'Invalid image id' })
+    expect(
+      db.select().from(schema.recipe).where(eq(schema.recipe.id, id)).get()?.coverImageId
+    ).toBe(null)
+  })
+
+  it('keeps another recipe’s image when a cover that pointed at it is replaced', async () => {
+    const photo = await othersImage()
+    const mine = insertRecipe(user.id, { coverImageId: photo })
+    expect(await setCoverImage(mine.id, user.id, null)).toEqual({})
+    expect(imageRow(photo)).toBeDefined()
+    expect(fs.existsSync(imagePath(photo))).toBe(true)
+  })
+
+  it('still deletes the recipe’s own previous cover', async () => {
+    const photo = await saveImage(await pngBuffer())
+    const id = created({ coverImageId: photo.id })
+    await setCoverImage(id, user.id, null)
+    expect(imageRow(photo.id)).toBeUndefined()
+  })
+})
+
 describe('copyRecipe', () => {
   const owner = insertUser()
   const friend = insertUser()
@@ -1039,9 +1132,9 @@ describe('search index', () => {
     searchable({ title: 'Vinaigrette' }, [shallot.id])
     const { brand, category, kcal, protein, carbs, fat, fiber, density, source, sourceId } = shallot
     const renamed = { brand, category, kcal, protein, carbs, fat, fiber, density, source, sourceId }
-    expect(updateIngredient(shallot.id, { ...renamed, name: 'Echalion', units: [] })).toEqual({
-      id: shallot.id,
-    })
+    expect(
+      updateIngredient(cook.id, shallot.id, { ...renamed, name: 'Echalion', units: [] })
+    ).toEqual({ id: shallot.id })
     expect(find('shallot')).toEqual([])
     expect(find('echalion')).toEqual(['Vinaigrette'])
   })

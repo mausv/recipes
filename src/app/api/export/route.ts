@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
   return Response.json(doc, {
     headers: {
       'Content-Disposition': `attachment; filename="recipes-${doc.exportedAt.slice(0, 10)}.json"`,
+      'Cache-Control': 'private, no-store',
     },
   })
 }

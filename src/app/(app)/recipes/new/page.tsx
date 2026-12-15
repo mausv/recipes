@@ -1,8 +1,8 @@
-import { io } from 'next/cache'
 import { listIngredients } from '@/lib/ingredients'
+import { requireUser } from '@/lib/session'
 import { RecipeForm } from '../recipe-form'
 
 export default async function NewRecipePage() {
-  await io()
+  await requireUser()
   return <RecipeForm library={listIngredients()} />
 }

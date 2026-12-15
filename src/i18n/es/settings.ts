@@ -28,6 +28,7 @@ export const settings: typeof en = {
   connectedApps: 'Apps conectadas',
   unnamedApp: 'App sin nombre',
   connected: (date) => `Conectada el ${date}`,
+  redirectsTo: (hosts) => `Regresa a ${hosts}`,
   forScripts: 'Para scripts',
   apiKeysDescription:
     'Las claves de API funcionan con cualquier cliente MCP que pueda enviar un encabezado bearer.',

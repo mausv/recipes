@@ -93,7 +93,10 @@ const sourceMessages = [
   'Unauthorized',
   'Failed to get session',
   'Used by Pancakes. Remove it from those recipes first.',
+  'Used by Pancakes and 2 recipes you can’t see. Remove it from those recipes first.',
+  'Used by 1 recipe you can’t see. Remove it from those recipes first.',
   'Unit "slice" is used by Toast',
+  'Unit "slice" is used by 3 recipes you can’t see',
   'Unknown unit "slice" for Bread',
   'Image 123 is not a valid WebP image',
   '"Toast" uses an ingredient missing from the file',
@@ -129,6 +132,23 @@ describe('Spanish errors', () => {
     )
     expect(translateError('"Mom\'s pie" uses an ingredient missing from the file', 'es')).toBe(
       '"Mom\'s pie" usa un ingrediente que no está en el archivo'
+    )
+  })
+
+  it('translates ingredient usage that includes recipes the user cannot see', () => {
+    expect(
+      translateError(
+        'Used by Pancakes, Waffles and 2 recipes you can’t see. Remove it from those recipes first.',
+        'es'
+      )
+    ).toBe(
+      'Se usa en Pancakes, Waffles y 2 recetas que no puedes ver. Quítalo de esas recetas primero.'
+    )
+    expect(
+      translateError('Used by 1 recipe you can’t see. Remove it from those recipes first.', 'es')
+    ).toBe('Se usa en 1 receta que no puedes ver. Quítalo de esas recetas primero.')
+    expect(translateError('Unit "slice" is used by 2 recipes you can’t see', 'es')).toBe(
+      'La unidad "slice" se usa en 2 recetas que no puedes ver'
     )
   })
 

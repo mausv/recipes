@@ -73,7 +73,7 @@ import { importUrlSchema } from '@/lib/validation/recipe-import'
 import { addRecipeSchema, pantryItemSchema, shoppingItemSchema } from '@/lib/validation/shopping'
 
 const INSTRUCTIONS = `Recipe library with nutrition, groups, a meal plan, a shopping list and a pantry.
-- Recipes are personal: you see your own recipes and those shared into your groups, and can only change your own. share_recipe shares one of yours into a group; copy_recipe makes your own editable copy of any recipe you can see; create_public_link makes a read-only link to one of yours that anyone can open without an account.
+- Recipes are personal: you see your own recipes and those shared into your groups, and can edit all of them; only the owner can delete or share a recipe. share_recipe shares one of yours into a group; copy_recipe makes your own editable copy of any recipe you can see; create_public_link makes a read-only link to one of yours that anyone can open without an account.
 - Groups (households) own the meal plan, shopping list and pantry. A user can be in several groups. Group-scoped tools take an optional groupId: it can be omitted when the user has one group; with several, call list_groups first and ask which one to use.
 - Meal plan dates are YYYY-MM-DD; weeks start on Monday. Slots: breakfast, lunch, dinner, snack. An entry is a recipe (with optional servings, default the recipe's) or a free-text note.
 - Ingredients live in a shared library. Nutrition (kcal, protein, carbs, fat, fiber) is per 100 g. Density is g/ml (default 1). Ingredients can have custom units (e.g. "piece" = 50 g).
@@ -519,7 +519,7 @@ export function createMcpServer(userId: string) {
       inputSchema: ingredientInput.extend({ id }),
       annotations: destructive,
     },
-    ({ id, ...input }) => reply(updateIngredient(id, input))
+    ({ id, ...input }) => reply(updateIngredient(userId, id, input))
   )
 
   server.registerTool(
@@ -529,7 +529,7 @@ export function createMcpServer(userId: string) {
       inputSchema: { id },
       annotations: destructive,
     },
-    ({ id }) => reply(deleteIngredient(id))
+    ({ id }) => reply(deleteIngredient(userId, id))
   )
 
   server.registerTool(
@@ -551,7 +551,7 @@ export function createMcpServer(userId: string) {
       inputSchema: { groupId },
       annotations: read,
     },
-    ({ groupId }) => inGroup(groupId, (groupId) => reply(getShoppingList(groupId)))
+    ({ groupId }) => inGroup(groupId, (groupId) => reply(getShoppingList(groupId, userId)))
   )
 
   server.registerTool(

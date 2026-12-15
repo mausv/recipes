@@ -1,8 +1,8 @@
-import { io } from 'next/cache'
 import { listIngredients } from '@/lib/ingredients'
+import { requireUser } from '@/lib/session'
 import { ImportRecipe } from './import-recipe'
 
 export default async function ImportRecipePage() {
-  await io()
+  await requireUser()
   return <ImportRecipe library={listIngredients()} />
 }

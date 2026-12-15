@@ -25,6 +25,7 @@ export const settings = {
   connectedApps: 'Connected apps',
   unnamedApp: 'Unnamed app',
   connected: (date: string) => `Connected ${date}`,
+  redirectsTo: (hosts: string) => `Returns to ${hosts}`,
   forScripts: 'For scripts',
   apiKeysDescription: 'API keys work with any MCP client that can send a bearer header.',
   keyCreated: (date: string) => `Created ${date}`,

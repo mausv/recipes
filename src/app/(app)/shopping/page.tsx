@@ -17,7 +17,7 @@ export default async function ShoppingPage({ searchParams }: PageProps<'/shoppin
 
   const user = await requireUser()
   const { id: groupId } = await getActiveGroup(user.id)
-  const { needs, freeText, pantry } = getShoppingList(groupId)
+  const { needs, freeText, pantry } = getShoppingList(groupId, user.id)
   const library = listIngredients()
   const t = await getT()
 

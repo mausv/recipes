@@ -3,9 +3,11 @@ import { deleteIngredient } from '@/actions/ingredients'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { getT } from '@/lib/i18n-server'
 import { getIngredient, listIngredientCategories } from '@/lib/ingredients'
+import { requireUser } from '@/lib/session'
 import { IngredientForm } from '../ingredient-form'
 
 export default async function EditIngredientPage({ params }: PageProps<'/ingredients/[id]'>) {
+  await requireUser()
   const { id } = await params
   const ingredient = getIngredient(id)
   if (!ingredient) notFound()
