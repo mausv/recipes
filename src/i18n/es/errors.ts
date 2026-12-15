@@ -5,6 +5,16 @@ export const errors: Record<string, string> = {
   'Quantity must be > 0': 'La cantidad debe ser mayor que 0',
   'Steps cannot be empty': 'Los pasos no pueden estar vacíos',
   'Title is required': 'El título es obligatorio',
+  'Title must be 200 characters or less': 'El título debe tener 200 caracteres o menos',
+  'Description must be 10,000 characters or less':
+    'La descripción debe tener 10,000 caracteres o menos',
+  'Steps must be 5,000 characters or less': 'Cada paso debe tener 5,000 caracteres o menos',
+  'Tags must be 100 characters or less': 'Cada etiqueta debe tener 100 caracteres o menos',
+  'Group names must be 100 characters or less':
+    'El nombre de cada grupo debe tener 100 caracteres o menos',
+  'A recipe can have up to 300 ingredients': 'Una receta puede tener hasta 300 ingredientes',
+  'A recipe can have up to 200 steps': 'Una receta puede tener hasta 200 pasos',
+  'A recipe can have up to 50 tags': 'Una receta puede tener hasta 50 etiquetas',
   'Servings must be a whole number': 'Las porciones deben ser un número entero',
   'Servings must be at least 1': 'Debe haber al menos 1 porción',
   'Servings must be a number': 'Las porciones deben ser un número',
@@ -20,6 +30,9 @@ export const errors: Record<string, string> = {
   'Write a note': 'Escribe una nota',
   'Keep the note to 200 characters': 'La nota debe tener máximo 200 caracteres',
   'Pick a recipe or write a note': 'Elige una receta o escribe una nota',
+  'The date can’t be in the future': 'La fecha no puede estar en el futuro',
+  'Rating must be a whole number from 1 to 5':
+    'La calificación debe ser un número entero del 1 al 5',
   'Nothing to change': 'No hay nada que cambiar',
   'Invalid image id': 'ID de imagen no válido',
   'Unsupported export version, expected version 1':
@@ -54,6 +67,8 @@ export const errors: Record<string, string> = {
   'Recipe not found': 'No se encontró la receta',
   'Comment not found': 'No se encontró el comentario',
   'You can only delete your own comments': 'Solo puedes borrar tus propios comentarios',
+  'Cook entry not found': 'No se encontró el registro',
+  'You can only delete your own entries': 'Solo puedes borrar tus propios registros',
   'Connection not found': 'No se encontró la conexión',
   'Unknown ingredient': 'Ingrediente desconocido',
   'Only the owner can delete or share this recipe':
@@ -103,6 +118,12 @@ export const errors: Record<string, string> = {
   'Failed to get session': 'No se pudo obtener la sesión',
   'Focus must be a whole number': 'El punto de enfoque debe ser un número entero',
   'Focus must be between 0 and 100': 'El punto de enfoque debe estar entre 0 y 100',
+  'Enter a valid http or https link': 'Ingresa un enlace http o https válido',
+  'Links to private or local addresses are not allowed':
+    'No se permiten enlaces a direcciones privadas o locales',
+  'Could not load that page': 'No se pudo cargar esa página',
+  'That link is not a web page': 'Ese enlace no es una página web',
+  'No recipe found on that page': 'No se encontró ninguna receta en esa página',
 }
 
 const zodDetail = (message: string) =>
@@ -112,7 +133,23 @@ const zodDetail = (message: string) =>
     'Dato no válido: se esperaba $1 y llegó $2'
   )
 
+const hiddenRecipes = (count: string) =>
+  `${count} ${count === '1' ? 'receta' : 'recetas'} que no puedes ver`
+
 export const errorPatterns: [RegExp, (...groups: string[]) => string][] = [
+  [
+    /^Used by (.+) and (\d+) recipes? you can’t see\. Remove it from those recipes first\.$/,
+    (titles, count) =>
+      `Se usa en ${titles} y ${hiddenRecipes(count)}. Quítalo de esas recetas primero.`,
+  ],
+  [
+    /^Used by (\d+) recipes? you can’t see\. Remove it from those recipes first\.$/,
+    (count) => `Se usa en ${hiddenRecipes(count)}. Quítalo de esas recetas primero.`,
+  ],
+  [
+    /^Unit "(.+)" is used by (\d+) recipes? you can’t see$/,
+    (unit, count) => `La unidad "${unit}" se usa en ${hiddenRecipes(count)}`,
+  ],
   [
     /^Used by (.+)\. Remove it from those recipes first\.$/,
     (titles) => `Se usa en ${titles}. Quítalo de esas recetas primero.`,

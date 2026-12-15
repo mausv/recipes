@@ -12,10 +12,13 @@ vi.mock('@/lib/session', () => ({ requireUser: vi.fn() }))
 const { db, schema, insertUser, insertIngredient, insertGroup, shareInto } = await setupTestDb()
 const { imagePath, saveImage } = await import('@/lib/images')
 const { listRecipeShares } = await import('@/lib/recipes')
+const { getPublicToken } = await import('@/lib/public-links')
 const {
   copyRecipe,
+  createPublicLink,
   createRecipe,
   deleteRecipe,
+  revokePublicLink,
   setCoverImage,
   shareRecipe,
   unshareRecipe,
@@ -549,5 +552,70 @@ describe('unshareRecipe', () => {
       error: 'Only the owner can delete or share this recipe',
     })
     expect(listRecipeShares(id)).toHaveLength(1)
+  })
+})
+
+describe('createPublicLink', () => {
+  it('returns the public URL of the new link', async () => {
+    const id = await created()
+    const result = await createPublicLink(id)
+    expect(result).toEqual({ url: `http://localhost:3000/s/${getPublicToken(id, user.id)}` })
+  })
+
+  it('returns the same URL when the link already exists', async () => {
+    const id = await created()
+    expect(await createPublicLink(id)).toEqual(await createPublicLink(id))
+  })
+
+  it('revalidates the recipe page', async () => {
+    const id = await created()
+    vi.clearAllMocks()
+    await createPublicLink(id)
+    expect(revalidatePath).toHaveBeenCalledWith(`/recipes/${id}`)
+  })
+
+  it('refuses a group member who does not own the recipe', async () => {
+    const id = await created()
+    shareInto(id, kitchen.id, user.id)
+    vi.mocked(requireUser).mockResolvedValue(friend)
+    expect(await createPublicLink(id)).toEqual({
+      error: 'Only the owner can delete or share this recipe',
+    })
+    expect(getPublicToken(id, user.id)).toBeNull()
+  })
+
+  it('refuses to run without a signed-in user', async () => {
+    const id = await created()
+    vi.mocked(requireUser).mockRejectedValue(new Error('NEXT_REDIRECT'))
+    await expect(createPublicLink(id)).rejects.toThrow('NEXT_REDIRECT')
+    expect(getPublicToken(id, user.id)).toBeNull()
+  })
+})
+
+describe('revokePublicLink', () => {
+  it('removes the link', async () => {
+    const id = await created()
+    await createPublicLink(id)
+    expect(await revokePublicLink(id)).toEqual({})
+    expect(getPublicToken(id, user.id)).toBeNull()
+  })
+
+  it('revalidates the recipe page', async () => {
+    const id = await created()
+    await createPublicLink(id)
+    vi.clearAllMocks()
+    await revokePublicLink(id)
+    expect(revalidatePath).toHaveBeenCalledWith(`/recipes/${id}`)
+  })
+
+  it('refuses a group member who does not own the recipe', async () => {
+    const id = await created()
+    shareInto(id, kitchen.id, user.id)
+    await createPublicLink(id)
+    vi.mocked(requireUser).mockResolvedValue(friend)
+    expect(await revokePublicLink(id)).toEqual({
+      error: 'Only the owner can delete or share this recipe',
+    })
+    expect(getPublicToken(id, user.id)).not.toBeNull()
   })
 })

@@ -4,7 +4,7 @@ import { ChevronDown, ChevronsUpDown, ChevronUp, ImagePlus, Plus, X } from 'luci
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { createRecipe, updateRecipe, uploadRecipeImage } from '@/actions/recipes'
 import { Figures, MacroFigures } from '@/components/macro-figures'
@@ -45,6 +45,7 @@ import { useLocale, useT, useTError } from '@/i18n/client'
 import { unitLabel } from '@/i18n/format'
 import type { IngredientWithUnits } from '@/lib/ingredients'
 import { computeRecipeBreakdown, formatGrams } from '@/lib/nutrition'
+import type { ImportedRecipe } from '@/lib/recipe-import'
 import { builtInUnitsFor, isKnownUnit, toGrams } from '@/lib/units'
 import { cn, move } from '@/lib/utils'
 import type { RecipeInput } from '@/lib/validation/recipe'
@@ -56,6 +57,7 @@ type Line = {
   unit: string
   groupName: string
   showGroup: boolean
+  original?: string
 }
 type Focus = { x: number; y: number }
 type Step = { key: number; text: string; imageId: string | null; focus: Focus }
@@ -76,12 +78,22 @@ function unitGroups(ingredient: IngredientWithUnits | undefined) {
   ).filter((group) => group.units.length)
 }
 
+function importIssue(line: Line, ingredient: IngredientWithUnits | undefined) {
+  if (line.original === undefined) return undefined
+  if (!ingredient) return 'noMatch'
+  if (!(Number(line.quantity) > 0)) return 'noQuantity'
+  if (!isKnownUnit(line.unit, ingredient.units)) return 'noUnit'
+  return undefined
+}
+
 export function RecipeForm({
   library,
   recipe,
+  draft,
 }: {
   library: IngredientWithUnits[]
   recipe?: RecipeInput & { id: string }
+  draft?: ImportedRecipe
 }) {
   const router = useRouter()
   const t = useT()
@@ -89,21 +101,34 @@ export function RecipeForm({
   const locale = useLocale()
   const byId = new Map(library.map((i) => [i.id, i]))
 
-  const [title, setTitle] = useState(recipe?.title ?? '')
-  const [description, setDescription] = useState(recipe?.description ?? '')
-  const [servings, setServings] = useState(String(recipe?.servings ?? 2))
+  const [title, setTitle] = useState(recipe?.title ?? draft?.title ?? '')
+  const [description, setDescription] = useState(recipe?.description ?? draft?.description ?? '')
+  const [servings, setServings] = useState(String(recipe?.servings ?? draft?.servings ?? 2))
   const [cookedWeight, setCookedWeight] = useState(
     recipe?.cookedWeightGrams ? String(recipe.cookedWeightGrams) : ''
   )
-  const [tags, setTags] = useState(recipe?.tags ?? [])
+  const [tags, setTags] = useState(recipe?.tags ?? draft?.tags ?? [])
   const [tagDraft, setTagDraft] = useState('')
-  const [coverImageId, setCoverImageId] = useState(recipe?.coverImageId ?? null)
+  const [coverImageId, setCoverImageId] = useState(
+    recipe?.coverImageId ?? draft?.coverImageId ?? null
+  )
   const [coverFocus, setCoverFocus] = useState<Focus>({
     x: recipe?.coverFocusX ?? 50,
     y: recipe?.coverFocusY ?? 50,
   })
-  const [lines, setLines] = useState<Line[]>(
-    () =>
+  const [lines, setLines] = useState<Line[]>(() => {
+    if (draft) {
+      return draft.lines.map((l) => ({
+        key: nextKey++,
+        ingredientId: l.ingredient?.id ?? '',
+        quantity: l.quantity === null ? '' : String(l.quantity),
+        unit: l.unit ?? '',
+        groupName: '',
+        showGroup: false,
+        original: l.original,
+      }))
+    }
+    return (
       recipe?.ingredients.map((l) => ({
         key: nextKey++,
         ingredientId: l.ingredientId,
@@ -112,25 +137,36 @@ export function RecipeForm({
         groupName: l.groupName ?? '',
         showGroup: Boolean(l.groupName),
       })) ?? []
-  )
-  const [steps, setSteps] = useState<Step[]>(
-    () =>
+    )
+  })
+  const [steps, setSteps] = useState<Step[]>(() => {
+    if (draft) {
+      return draft.steps.map((text) => ({ key: nextKey++, text, imageId: null, focus: CENTER }))
+    }
+    return (
       recipe?.steps.map((s) => ({
         key: nextKey++,
         text: s.text,
         imageId: s.imageId,
         focus: { x: s.imageFocusX ?? 50, y: s.imageFocusY ?? 50 },
       })) ?? []
-  )
+    )
+  })
   const [error, setError] = useState<string>()
   const [pending, startTransition] = useTransition()
+
+  useEffect(() => {
+    const refresh = () => router.refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [router])
 
   const servingsCount = Math.max(1, Math.round(Number(servings)) || 1)
   const nutrition = computeRecipeBreakdown({
     lines: lines.flatMap((l) => {
       const ingredient = byId.get(l.ingredientId)
       const quantity = Number(l.quantity)
-      return ingredient && quantity > 0
+      return ingredient && quantity > 0 && isKnownUnit(l.unit, ingredient.units)
         ? [{ grams: toGrams(quantity, l.unit, ingredient), ingredient }]
         : []
     }),
@@ -138,6 +174,7 @@ export function RecipeForm({
     cookedWeightGrams: Number(cookedWeight) > 0 ? Number(cookedWeight) : null,
   })
   const groupNames = [...new Set(lines.map((l) => l.groupName.trim()).filter(Boolean))]
+  const issueCount = lines.filter((l) => importIssue(l, byId.get(l.ingredientId))).length
   const cancelHref = recipe ? `/recipes/${recipe.id}` : '/'
   const saveLabel = pending ? t.recipes.saving : t.recipes.saveRecipe
 
@@ -147,7 +184,8 @@ export function RecipeForm({
 
   function pickIngredient(line: Line, ingredientId: string) {
     const units = byId.get(ingredientId)?.units ?? []
-    updateLine(line.key, { ingredientId, unit: isKnownUnit(line.unit, units) ? line.unit : 'g' })
+    const keepUnit = line.unit === '' || isKnownUnit(line.unit, units)
+    updateLine(line.key, { ingredientId, unit: keepUnit ? line.unit : 'g' })
   }
 
   function updateStep(key: number, patch: Partial<Step>) {
@@ -208,9 +246,19 @@ export function RecipeForm({
   return (
     <form onSubmit={submit} className="pb-16 lg:pb-0">
       <div className="mb-8 flex items-center justify-between gap-4 bg-background md:sticky md:top-14 md:z-30 md:-mt-4 md:mb-10 md:border-b md:py-4">
-        <h1 className="text-[32px] leading-tight tracking-[-0.01em]">
-          {recipe ? t.recipes.editRecipe : t.recipes.newRecipe}
-        </h1>
+        <div className="space-y-1">
+          <h1 className="text-[32px] leading-tight tracking-[-0.01em]">
+            {recipe ? t.recipes.editRecipe : draft ? t.recipes.reviewImport : t.recipes.newRecipe}
+          </h1>
+          {!recipe && !draft && (
+            <Link
+              href="/recipes/import"
+              className="text-sm text-primary underline underline-offset-4"
+            >
+              {t.recipes.importFromLink}
+            </Link>
+          )}
+        </div>
         <div className="hidden items-center gap-1 md:flex">
           <Link href={cancelHref} className={buttonVariants({ variant: 'ghost' })}>
             {t.common.cancel}
@@ -334,6 +382,16 @@ export function RecipeForm({
                 </Link>
                 .
               </p>
+              {draft && (
+                <>
+                  <p className="text-sm text-muted-foreground">{t.recipes.importReviewHint}</p>
+                  {issueCount > 0 && (
+                    <p className="text-sm text-destructive">
+                      {t.recipes.linesNeedAttention(issueCount)}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
             <datalist id="ingredient-groups">
               {groupNames.map((g) => (
@@ -351,6 +409,8 @@ export function RecipeForm({
             <ul className="divide-y sm:divide-y-0">
               {lines.map((line) => {
                 const ingredient = byId.get(line.ingredientId)
+                const issue = importIssue(line, ingredient)
+                const noteId = line.original === undefined ? undefined : `import-line-${line.key}`
                 return (
                   <li
                     key={line.key}
@@ -365,14 +425,29 @@ export function RecipeForm({
                       placeholder={t.recipes.quantityShort}
                       value={line.quantity}
                       onChange={(e) => updateLine(line.key, { quantity: e.target.value })}
+                      aria-invalid={issue === 'noQuantity' || undefined}
+                      aria-describedby={noteId}
                       required
                     />
                     <Select
                       value={line.unit}
                       onValueChange={(unit) => unit && updateLine(line.key, { unit })}
                     >
-                      <SelectTrigger aria-label={t.recipes.unit} className="w-full">
-                        <SelectValue>{(unit: string) => unitLabel(unit, locale)}</SelectValue>
+                      <SelectTrigger
+                        aria-label={t.recipes.unit}
+                        aria-invalid={issue === 'noUnit' || undefined}
+                        aria-describedby={noteId}
+                        className="w-full"
+                      >
+                        <SelectValue>
+                          {(unit: string) =>
+                            unit ? (
+                              unitLabel(unit, locale)
+                            ) : (
+                              <span className="text-muted-foreground">{t.recipes.unit}</span>
+                            )
+                          }
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {unitGroups(ingredient).map((group) => (
@@ -391,6 +466,8 @@ export function RecipeForm({
                       library={library}
                       value={line.ingredientId}
                       onChange={(id) => pickIngredient(line, id)}
+                      invalid={issue === 'noMatch'}
+                      describedBy={noteId}
                       className="col-span-3 sm:col-span-1"
                     />
                     <Input
@@ -426,6 +503,30 @@ export function RecipeForm({
                     >
                       <X />
                     </Button>
+                    {line.original !== undefined && (
+                      <div id={noteId} className="col-span-full text-[13px] leading-snug">
+                        <p className="text-muted-foreground">
+                          {t.recipes.originalLine(line.original)}
+                        </p>
+                        {issue && (
+                          <p className="text-destructive">
+                            {t.recipes.importIssues[issue]}
+                            {issue === 'noMatch' && (
+                              <>
+                                {' '}
+                                <Link
+                                  href="/ingredients/new"
+                                  target="_blank"
+                                  className="underline underline-offset-4"
+                                >
+                                  {t.recipes.addToLibrary}
+                                </Link>
+                              </>
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </li>
                 )
               })}
@@ -575,11 +676,15 @@ function IngredientPicker({
   library,
   value,
   onChange,
+  invalid,
+  describedBy,
   className,
 }: {
   library: IngredientWithUnits[]
   value: string
   onChange: (id: string) => void
+  invalid?: boolean
+  describedBy?: string
   className?: string
 }) {
   const t = useT()
@@ -592,6 +697,8 @@ function IngredientPicker({
         render={
           <Button
             variant="outline"
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
             className={cn(
               'justify-between rounded-lg border-input px-3 text-base font-normal sm:h-10 sm:px-3 sm:text-sm',
               className

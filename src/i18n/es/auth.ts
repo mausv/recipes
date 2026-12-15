@@ -37,6 +37,8 @@ export const auth: typeof en = {
   anApp: 'Una app',
   consentTitle: (app) => `Conectar ${app}`,
   consentDescription: (app) => `${app} quiere acceder a tu cuenta de Recetas.`,
+  consentRedirect: 'Después de responder, se te enviará a',
+  consentCheckHost: 'Aprueba solo si reconoces esta dirección.',
   consentRead: 'Leer y modificar tus recetas, ingredientes, lista de compras y despensa',
   consentStay: 'Seguir conectada hasta que revoques el acceso en Ajustes',
   approve: 'Aprobar',

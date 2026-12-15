@@ -12,7 +12,6 @@ const {
   getMonth,
   getWeek,
   isToday,
-  localDate,
   mondayOf,
   monthDays,
   moveEntry,
@@ -167,12 +166,6 @@ describe('isToday', () => {
 
   it('is false for another date', () => {
     expect(isToday(WEDNESDAY, '2026-10-15')).toBe(false)
-  })
-})
-
-describe('localDate', () => {
-  it('formats the local calendar date', () => {
-    expect(localDate(new Date(2028, 1, 29, 23, 30))).toBe('2028-02-29')
   })
 })
 

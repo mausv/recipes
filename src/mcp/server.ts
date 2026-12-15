@@ -3,6 +3,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { version } from '../../package.json'
 import { addComment, listComments } from '@/lib/comments'
+import { deleteCook, listCooks, logCook, summarizeCooks } from '@/lib/cooks'
+import { isFavorite, setFavorite } from '@/lib/favorites'
 import {
   createIngredient,
   deleteIngredient,
@@ -15,13 +17,14 @@ import {
   addEntry,
   getMonth,
   getWeek,
-  localDate,
   mondayOf,
   moveEntry,
   removeEntry,
   updateEntry,
 } from '@/lib/meal-plan'
 import { getNote, saveNote } from '@/lib/notes'
+import { createPublicLink, getPublicToken, publicUrl, revokePublicLink } from '@/lib/public-links'
+import { importDraft } from '@/lib/recipe-import'
 import { multiplyMacros } from '@/lib/nutrition'
 import { searchNutrition } from '@/lib/nutrition-sources'
 import {
@@ -33,11 +36,13 @@ import {
   listRecipes,
   listTags,
   ownerError,
+  RECIPE_SORTS,
   shareRecipe,
   unshareRecipe,
   updateRecipe,
 } from '@/lib/recipes'
 import { scaleToAmount } from '@/lib/scaling'
+import { localDate } from '@/lib/utils'
 import {
   addRecipeToShoppingList,
   addShoppingItem,
@@ -52,6 +57,7 @@ import {
   setShoppingItemsChecked,
 } from '@/lib/shopping-list'
 import { commentSchema } from '@/lib/validation/comment'
+import { cookSchema } from '@/lib/validation/cook'
 import { groupSchema } from '@/lib/validation/group'
 import { ingredientSchema } from '@/lib/validation/ingredient'
 import {
@@ -63,17 +69,20 @@ import {
 } from '@/lib/validation/meal-plan'
 import { noteSchema } from '@/lib/validation/note'
 import { recipeIngredientSchema, recipeSchema, recipeStepSchema } from '@/lib/validation/recipe'
+import { importUrlSchema } from '@/lib/validation/recipe-import'
 import { addRecipeSchema, pantryItemSchema, shoppingItemSchema } from '@/lib/validation/shopping'
 
 const INSTRUCTIONS = `Recipe library with nutrition, groups, a meal plan, a shopping list and a pantry.
-- Recipes are personal: you see your own recipes and those shared into your groups, and can only change your own. share_recipe shares one of yours into a group; copy_recipe makes your own editable copy of any recipe you can see.
+- Recipes are personal: you see your own recipes and those shared into your groups, and can edit all of them; only the owner can delete or share a recipe. share_recipe shares one of yours into a group; copy_recipe makes your own editable copy of any recipe you can see; create_public_link makes a read-only link to one of yours that anyone can open without an account.
 - Groups (households) own the meal plan, shopping list and pantry. A user can be in several groups. Group-scoped tools take an optional groupId: it can be omitted when the user has one group; with several, call list_groups first and ask which one to use.
 - Meal plan dates are YYYY-MM-DD; weeks start on Monday. Slots: breakfast, lunch, dinner, snack. An entry is a recipe (with optional servings, default the recipe's) or a free-text note.
 - Ingredients live in a shared library. Nutrition (kcal, protein, carbs, fat, fiber) is per 100 g. Density is g/ml (default 1). Ingredients can have custom units (e.g. "piece" = 50 g).
 - Recipe ingredient lines reference a library ingredient by id with a quantity and a unit. Grams are resolved server-side.
 - Built-in units: weight g, kg, oz, lb; volume ml, l, tsp, tbsp, cup, fl oz (converted to grams via the ingredient's density). An ingredient's custom units (matched case-insensitively) override a built-in of the same name, e.g. "cup" = 90 g for oats.
 - To add a recipe with a new ingredient: search_ingredients first; if missing, lookup_nutrition and create_ingredient from a result, then create_recipe.
-- The shopping list merges lines per ingredient and subtracts the pantry.`
+- To import a recipe from a web page: import_recipe_from_url returns a draft without saving; create the ingredients it could not match, then create_recipe.
+- The shopping list merges lines per ingredient and subtracts the pantry.
+- Favorites (set_favorite) are private to each user. The cook log (log_cook) records who cooked a recipe on which date, with an optional 1 to 5 rating and note, and is visible to everyone who can see the recipe.`
 
 const UNIT_DESCRIPTION =
   'g, kg, oz, lb, ml, l, tsp, tbsp, cup, fl oz, or one of the ingredient’s custom units (a custom unit overrides a built-in of the same name)'
@@ -199,10 +208,12 @@ export function createMcpServer(userId: string) {
     'list_recipes',
     {
       description:
-        'List recipes, newest first. q matches title or tags; tag filters by exact tag. scope: all (yours and those shared into the group, default), mine, or group (shared into the group). mine needs no group.',
+        'List recipes with whether each is your favorite, its average rating and the date it was last cooked. q searches the title, description, tags, ingredient names and step text: every word must match, word beginnings match, case and accents are ignored. With q, results come best match first; otherwise newest first. sort overrides that order: newest, cooked (most recently cooked first), rating (highest average rating first; both put recipes without entries last) or title (A to Z). tag filters by exact tag; favorites keeps only your favorites. scope: all (yours and those shared into the group, default), mine, or group (shared into the group). mine needs no group.',
       inputSchema: {
         q: z.string().optional(),
         tag: z.string().optional(),
+        favorites: z.boolean().default(false),
+        sort: z.enum(RECIPE_SORTS).optional(),
         scope: z.enum(['all', 'mine', 'group']).default('all'),
         groupId,
       },
@@ -223,7 +234,7 @@ export function createMcpServer(userId: string) {
     'get_recipe',
     {
       description:
-        'Get a recipe with ingredient lines, steps, nutrition (total, per serving, per 100 g, per ingredient), comments and your private note. Pass scaleBy to scale the whole recipe to an amount of one ingredient (e.g. "I have 1000 g of potato"): quantities, grams, cooked weight and nutrition are scaled from the first line using that ingredient, and servings becomes the matching, possibly fractional, number.',
+        'Get a recipe with ingredient lines, steps, nutrition (total, per serving, per 100 g, per ingredient), comments, your private note, whether it is your favorite, the cook log from everyone who can see it (latest first) with a summary (count, last cooked date, average rating) and, for your own recipes, its public link (publicUrl, or null). Pass scaleBy to scale the whole recipe to an amount of one ingredient (e.g. "I have 1000 g of potato"): quantities, grams, cooked weight and nutrition are scaled from the first line using that ingredient, and servings becomes the matching, possibly fractional, number.',
       inputSchema: {
         id,
         scaleBy: z
@@ -248,6 +259,8 @@ export function createMcpServer(userId: string) {
         scaleBy && anchor
           ? scaleToAmount(recipe.servings, anchor.quantity, scaleBy.quantity)
           : { factor: 1, servings: recipe.servings }
+      const token = getPublicToken(id, userId)
+      const cooks = listCooks(userId, id)
       return reply({
         id: recipe.id,
         title: recipe.title,
@@ -284,8 +297,53 @@ export function createMcpServer(userId: string) {
           createdAt: c.createdAt.toISOString(),
         })),
         note: getNote(userId, id)?.text ?? null,
+        isFavorite: isFavorite(userId, id),
+        cookSummary: summarizeCooks(cooks),
+        cooks: cooks.map((c) => ({
+          id: c.id,
+          cook: c.user.name,
+          isMine: c.userId === userId,
+          cookedOn: c.cookedOn,
+          rating: c.rating,
+          note: c.note,
+        })),
+        publicUrl: token && publicUrl(token),
       })
     }
+  )
+
+  server.registerTool(
+    'set_favorite',
+    {
+      description:
+        'Mark a recipe you can see as one of your favorites, or unmark it. Favorites are private to you.',
+      inputSchema: { recipeId: id, favorite: z.boolean() },
+    },
+    ({ recipeId, favorite }) => reply(setFavorite(userId, recipeId, favorite))
+  )
+
+  server.registerTool(
+    'log_cook',
+    {
+      description:
+        'Log that you cooked a recipe you can see, with an optional rating (1 to 5) and short note. Everyone who can see the recipe sees the entry with your name.',
+      inputSchema: cookSchema.extend({
+        cookedOn: cookSchema.shape.cookedOn
+          .optional()
+          .describe('YYYY-MM-DD, default today; at most one day ahead'),
+      }),
+    },
+    ({ cookedOn = today(), ...entry }) => reply(logCook(userId, { ...entry, cookedOn }))
+  )
+
+  server.registerTool(
+    'delete_cook',
+    {
+      description: 'Delete one of your own cook log entries by its id from get_recipe.',
+      inputSchema: { id },
+      annotations: destructive,
+    },
+    ({ id }) => reply(deleteCook(userId, id))
   )
 
   server.registerTool(
@@ -361,6 +419,29 @@ export function createMcpServer(userId: string) {
   )
 
   server.registerTool(
+    'create_public_link',
+    {
+      description:
+        'Create a public link to one of your recipes, or return the existing one. Anyone with the link can view the recipe without signing in; comments and notes stay private.',
+      inputSchema: { recipeId: id },
+    },
+    ({ recipeId }) => {
+      const result = createPublicLink(recipeId, userId)
+      return reply(result.error !== undefined ? result : { url: publicUrl(result.token) })
+    }
+  )
+
+  server.registerTool(
+    'revoke_public_link',
+    {
+      description: 'Revoke the public link to one of your recipes. A new link gets a new address.',
+      inputSchema: { recipeId: id },
+      annotations: destructive,
+    },
+    ({ recipeId }) => reply(revokePublicLink(recipeId, userId))
+  )
+
+  server.registerTool(
     'copy_recipe',
     {
       description:
@@ -368,6 +449,33 @@ export function createMcpServer(userId: string) {
       inputSchema: { recipeId: id },
     },
     async ({ recipeId }) => reply(await copyRecipe(recipeId, userId))
+  )
+
+  server.registerTool(
+    'import_recipe_from_url',
+    {
+      description:
+        'Read a recipe from a web page’s schema.org Recipe data. Saves nothing: returns a draft with title, description (ending with the source link), servings (null when the page gives none), tags, steps, and each ingredient line’s original text, parsed quantity, unit (a built-in unit or null) and name, with the suggested library ingredient (null when none matches). Create missing ingredients, fill in missing amounts or units, then call create_recipe.',
+      inputSchema: { url: importUrlSchema },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ url }) => {
+      const result = await importDraft(url)
+      if (result.error !== undefined) return reply(result)
+      const { title, description, servings, tags, steps, lines } = result.draft
+      return reply({
+        title,
+        description,
+        servings,
+        tags,
+        steps,
+        lines: lines.map(({ ingredient, ...line }) => ({
+          ...line,
+          ingredientId: ingredient?.id ?? null,
+          ingredientName: ingredient?.name ?? null,
+        })),
+      })
+    }
   )
 
   server.registerTool(
@@ -411,7 +519,7 @@ export function createMcpServer(userId: string) {
       inputSchema: ingredientInput.extend({ id }),
       annotations: destructive,
     },
-    ({ id, ...input }) => reply(updateIngredient(id, input))
+    ({ id, ...input }) => reply(updateIngredient(userId, id, input))
   )
 
   server.registerTool(
@@ -421,7 +529,7 @@ export function createMcpServer(userId: string) {
       inputSchema: { id },
       annotations: destructive,
     },
-    ({ id }) => reply(deleteIngredient(id))
+    ({ id }) => reply(deleteIngredient(userId, id))
   )
 
   server.registerTool(
@@ -443,7 +551,7 @@ export function createMcpServer(userId: string) {
       inputSchema: { groupId },
       annotations: read,
     },
-    ({ groupId }) => inGroup(groupId, (groupId) => reply(getShoppingList(groupId)))
+    ({ groupId }) => inGroup(groupId, (groupId) => reply(getShoppingList(groupId, userId)))
   )
 
   server.registerTool(

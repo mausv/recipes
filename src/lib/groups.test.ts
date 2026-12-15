@@ -31,6 +31,15 @@ function invited(groupId: string, adminId: string) {
   return result
 }
 
+function sharedInto(recipeId: string) {
+  return db
+    .select({ groupId: schema.recipeShare.groupId })
+    .from(schema.recipeShare)
+    .where(eq(schema.recipeShare.recipeId, recipeId))
+    .all()
+    .map((s) => s.groupId)
+}
+
 function expireInvite(id: string) {
   db.update(schema.groupInvite)
     .set({ expiresAt: new Date(Date.now() - 1000) })
@@ -180,6 +189,47 @@ describe('leaveGroup', () => {
     const home = insertGroup('Home', [insertUser().id])
     expect(leaveGroup(insertUser().id, home.id)).toEqual({ error: 'Group not found' })
   })
+
+  it('stops sharing the leaving member’s recipes with the group', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const recipe = insertRecipe(ben.id)
+    shareInto(recipe.id, home.id, ben.id)
+    leaveGroup(ben.id, home.id)
+    expect(sharedInto(recipe.id)).toEqual([])
+  })
+
+  it('keeps the leaving member’s recipes shared into their other groups', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const cabin = insertGroup('Cabin', [ben.id])
+    const recipe = insertRecipe(ben.id)
+    shareInto(recipe.id, home.id, ben.id)
+    shareInto(recipe.id, cabin.id, ben.id)
+    leaveGroup(ben.id, home.id)
+    expect(sharedInto(recipe.id)).toEqual([cabin.id])
+  })
+
+  it('keeps the remaining members’ recipes shared with the group', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const recipe = insertRecipe(ana.id)
+    shareInto(recipe.id, home.id, ana.id)
+    leaveGroup(ben.id, home.id)
+    expect(sharedInto(recipe.id)).toEqual([home.id])
+  })
+
+  it('keeps the group’s invite links when a member leaves', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const { id } = invited(home.id, ana.id)
+    leaveGroup(ben.id, home.id)
+    expect(listInvites(home.id).map((i) => i.id)).toEqual([id])
+  })
 })
 
 describe('promoteMember', () => {
@@ -313,6 +363,56 @@ describe('removeMember', () => {
     const ana = insertUser()
     const home = insertGroup('Home', [ana.id])
     expect(removeMember(ana.id, home.id, insertUser().id)).toEqual({ error: 'Member not found' })
+  })
+
+  it('stops sharing the removed member’s recipes with the group', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const recipe = insertRecipe(ben.id)
+    shareInto(recipe.id, home.id, ben.id)
+    removeMember(ana.id, home.id, ben.id)
+    expect(sharedInto(recipe.id)).toEqual([])
+  })
+
+  it('keeps the remaining members’ recipes shared with the group', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const recipe = insertRecipe(ana.id)
+    shareInto(recipe.id, home.id, ana.id)
+    removeMember(ana.id, home.id, ben.id)
+    expect(sharedInto(recipe.id)).toEqual([home.id])
+  })
+
+  it('revokes the group’s open invite links so the member cannot rejoin', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const { token } = invited(home.id, ana.id)
+    removeMember(ana.id, home.id, ben.id)
+    expect(acceptInvite(token, ben.id)).toEqual({
+      error: 'This invite link is invalid or has expired',
+    })
+    expect(isMember(ben.id, home.id)).toBe(false)
+  })
+
+  it('leaves other groups’ invite links open', () => {
+    const ana = insertUser()
+    const ben = insertUser()
+    const home = insertGroup('Home', [ana.id, ben.id])
+    const cabin = insertGroup('Cabin', [ana.id])
+    const { id } = invited(cabin.id, ana.id)
+    removeMember(ana.id, home.id, ben.id)
+    expect(listInvites(cabin.id).map((i) => i.id)).toEqual([id])
+  })
+
+  it('keeps the invite links when the member is not found', () => {
+    const ana = insertUser()
+    const home = insertGroup('Home', [ana.id])
+    const { id } = invited(home.id, ana.id)
+    removeMember(ana.id, home.id, insertUser().id)
+    expect(listInvites(home.id).map((i) => i.id)).toEqual([id])
   })
 })
 

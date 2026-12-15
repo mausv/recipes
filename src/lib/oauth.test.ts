@@ -3,12 +3,18 @@ import { describe, expect, it } from 'vitest'
 import { setupTestDb } from '@/test/db'
 
 const { db, schema, insertUser } = await setupTestDb()
-const { listConnectedClients, revokeConnectedClient, verifyAccessToken } = await import('./oauth')
+const { listConnectedClients, redirectHost, revokeConnectedClient, verifyAccessToken } =
+  await import('./oauth')
 
-function insertClient(name: string | null = 'Claude') {
+function insertClient(name: string | null = 'Claude', redirectUris: string[] = []) {
   return db
     .insert(schema.oauthClient)
-    .values({ id: crypto.randomUUID(), clientId: crypto.randomUUID(), name, redirectUris: [] })
+    .values({
+      id: crypto.randomUUID(),
+      clientId: crypto.randomUUID(),
+      name,
+      redirectUris: JSON.stringify(redirectUris),
+    })
     .returning()
     .get()
 }
@@ -53,9 +59,30 @@ describe('listConnectedClients', () => {
     connect(ana.id, older.clientId, new Date('2026-01-01'))
     connect(ana.id, newer.clientId, new Date('2026-02-01'))
     expect(listConnectedClients(ana.id)).toEqual([
-      { clientId: newer.clientId, name: 'Claude', connectedAt: new Date('2026-02-01') },
-      { clientId: older.clientId, name: 'Claude Code', connectedAt: new Date('2026-01-01') },
+      {
+        clientId: newer.clientId,
+        name: 'Claude',
+        redirectHosts: [],
+        connectedAt: new Date('2026-02-01'),
+      },
+      {
+        clientId: older.clientId,
+        name: 'Claude Code',
+        redirectHosts: [],
+        connectedAt: new Date('2026-01-01'),
+      },
     ])
+  })
+
+  it('includes each registered redirect host once', () => {
+    const ana = insertUser()
+    const client = insertClient('Claude', [
+      'https://claude.ai/api/mcp/auth_callback',
+      'https://claude.ai/other',
+      'http://localhost:33418/callback',
+    ])
+    connect(ana.id, client.clientId)
+    expect(listConnectedClients(ana.id)[0].redirectHosts).toEqual(['claude.ai', 'localhost:33418'])
   })
 
   it('leaves out other users’ connections', () => {
@@ -69,6 +96,20 @@ describe('listConnectedClients', () => {
     const ana = insertUser()
     connect(ana.id, insertClient(null).clientId)
     expect(listConnectedClients(ana.id)).toEqual([expect.objectContaining({ name: null })])
+  })
+})
+
+describe('redirectHost', () => {
+  it('returns the host with its port', () => {
+    expect(redirectHost('http://localhost:33418/callback')).toBe('localhost:33418')
+  })
+
+  it('ignores the path and query', () => {
+    expect(redirectHost('https://evil.example/claude.ai?x=claude.ai')).toBe('evil.example')
+  })
+
+  it('returns the scheme of a custom-scheme URI without a host', () => {
+    expect(redirectHost('com.example.app:/callback')).toBe('com.example.app:')
   })
 })
 

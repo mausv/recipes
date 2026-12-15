@@ -6,6 +6,8 @@ import {
   image,
   ingredient,
   recipe,
+  recipeCook,
+  recipeFavorite,
   recipeIngredient,
   recipeShare,
   recipeStep,
@@ -15,11 +17,14 @@ import { canViewRecipe, isRecipeOwner } from './access'
 import { isMember } from './groups'
 import { deleteImage, imagePath } from './images'
 import { computeRecipeBreakdown } from './nutrition'
+import { ftsQuery } from './search'
 import { isKnownUnit, toGrams } from './units'
-import { likePattern } from './utils'
 import type { RecipeData } from './validation/recipe'
 
 export type RecipeScope = 'all' | 'mine' | 'group'
+
+export const RECIPE_SORTS = ['newest', 'cooked', 'rating', 'title'] as const
+export type RecipeSort = (typeof RECIPE_SORTS)[number]
 
 export function ownerError(userId: string, recipeId: string) {
   if (isRecipeOwner(userId, recipeId)) return undefined
@@ -69,31 +74,66 @@ function scopeFilter(userId: string, groupId: string, scope: RecipeScope) {
   return or(mine, sharedInto(groupId))
 }
 
+function favoritedBy(userId: string) {
+  return exists(
+    db
+      .select({ id: recipeFavorite.id })
+      .from(recipeFavorite)
+      .where(and(eq(recipeFavorite.recipeId, recipe.id), eq(recipeFavorite.userId, userId)))
+  )
+}
+
+function searchMatches(q: string) {
+  const match = ftsQuery(q)
+  if (!match) return null
+  return db
+    .all<{ recipeId: string }>(
+      sql`select recipe_id as recipeId from recipe_search where recipe_search match ${match} order by bm25(recipe_search, 0, 10, 1, 4, 2, 1)`
+    )
+    .map((row) => row.recipeId)
+}
+
+const titleCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+
 export function listRecipes({
   userId,
   groupId,
   scope,
-  q,
+  q = '',
   tag,
+  favorites = false,
+  sort,
 }: {
   userId: string
   groupId: string
   scope: RecipeScope
   q?: string
   tag?: string
+  favorites?: boolean
+  sort?: RecipeSort
 }) {
+  const matches = searchMatches(q)
   const filters = [scopeFilter(userId, groupId, scope)]
-  if (q) {
-    const pattern = likePattern(q)
-    filters.push(
-      sql`(${recipe.title} like ${pattern} escape '\\' or exists (select 1 from json_each(${recipe.tags}) where value like ${pattern} escape '\\'))`
-    )
-  }
+  if (matches) filters.push(inArray(recipe.id, matches))
   if (tag) {
     filters.push(sql`exists (select 1 from json_each(${recipe.tags}) where value = ${tag})`)
   }
+  if (favorites) filters.push(favoritedBy(userId))
 
-  return db
+  const averageRating = sql<
+    number | null
+  >`(select avg(${recipeCook.rating}) from ${recipeCook} where ${recipeCook.recipeId} = ${recipe.id})`
+  const lastCookedOn = sql<
+    string | null
+  >`(select max(${recipeCook.cookedOn}) from ${recipeCook} where ${recipeCook.recipeId} = ${recipe.id})`
+  const order = {
+    newest: [],
+    cooked: [desc(lastCookedOn)],
+    rating: [desc(averageRating)],
+    title: [],
+  }[sort ?? 'newest']
+
+  const rows = db
     .select({
       id: recipe.id,
       title: recipe.title,
@@ -105,6 +145,9 @@ export function listRecipes({
       createdById: recipe.createdById,
       ownerName: user.name,
       kcalPerServing: sql<number>`coalesce(sum(${recipeIngredient.grams} * ${ingredient.kcal} / 100), 0) / ${recipe.servings}`,
+      isFavorite: sql`${favoritedBy(userId)}`.mapWith(Boolean),
+      averageRating,
+      lastCookedOn,
     })
     .from(recipe)
     .innerJoin(user, eq(user.id, recipe.createdById))
@@ -112,8 +155,13 @@ export function listRecipes({
     .leftJoin(ingredient, eq(ingredient.id, recipeIngredient.ingredientId))
     .where(and(...filters))
     .groupBy(recipe.id)
-    .orderBy(desc(recipe.createdAt))
+    .orderBy(...order, desc(recipe.createdAt))
     .all()
+
+  if (sort === 'title') return rows.sort((a, b) => titleCollator.compare(a.title, b.title))
+  if (sort || !matches) return rows
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  return matches.flatMap((id) => byId.get(id) ?? [])
 }
 
 export function listTags({
@@ -157,9 +205,30 @@ function referencedImageIds(coverImageId: string | null, steps: { imageId: strin
   return [coverImageId, ...steps.map((s) => s.imageId)].filter((id) => id !== null)
 }
 
+function usableImages(imageIds: string[], recipeId?: string) {
+  const ids = [...new Set(imageIds)]
+  if (!ids.length) return true
+  const found = db
+    .select({ id: image.id })
+    .from(image)
+    .where(
+      and(
+        inArray(image.id, ids),
+        or(isNull(image.recipeId), recipeId ? eq(image.recipeId, recipeId) : undefined)
+      )
+    )
+    .all()
+  return found.length === ids.length
+}
+
+const INVALID_IMAGE = 'Invalid image id'
+
 export function createRecipe(userId: string, { ingredients, steps, ...values }: RecipeData) {
   const resolved = resolveGrams(ingredients)
   if (resolved.error !== undefined) return { error: resolved.error }
+  if (!usableImages(referencedImageIds(values.coverImageId, steps))) {
+    return { error: INVALID_IMAGE }
+  }
 
   const id = db.transaction((tx) => {
     const { id } = tx
@@ -197,6 +266,8 @@ export async function updateRecipe(
   if (!canViewRecipe(userId, id)) return { error: 'Recipe not found' }
   const resolved = resolveGrams(ingredients)
   if (resolved.error !== undefined) return { error: resolved.error }
+  const imageIds = referencedImageIds(values.coverImageId, steps)
+  if (!usableImages(imageIds, id)) return { error: INVALID_IMAGE }
 
   const current = db.query.recipe
     .findFirst({
@@ -217,7 +288,6 @@ export async function updateRecipe(
     }
   })
 
-  const imageIds = referencedImageIds(values.coverImageId, steps)
   db.transaction((tx) => {
     tx.update(recipe)
       .set({
@@ -270,6 +340,7 @@ export async function setCoverImage(recipeId: string, userId: string, imageId: s
     .where(eq(recipe.id, recipeId))
     .get()
   if (!current) return { error: 'Recipe not found' }
+  if (imageId && !usableImages([imageId], recipeId)) return { error: INVALID_IMAGE }
 
   db.transaction((tx) => {
     tx.update(recipe)
@@ -290,12 +361,17 @@ export async function setCoverImage(recipeId: string, userId: string, imageId: s
 
   const previous = current.coverImageId
   if (previous && previous !== imageId) {
+    const owned = db
+      .select({ id: image.id })
+      .from(image)
+      .where(and(eq(image.id, previous), eq(image.recipeId, recipeId)))
+      .get()
     const usedByStep = db
       .select({ id: recipeStep.id })
       .from(recipeStep)
       .where(eq(recipeStep.imageId, previous))
       .get()
-    if (!usedByStep) await deleteImage(previous)
+    if (owned && !usedByStep) await deleteImage(previous)
   }
   return {}
 }

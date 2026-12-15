@@ -8,6 +8,8 @@ import {
   ingredientUnit,
   recipe,
   recipeComment,
+  recipeCook,
+  recipeFavorite,
   recipeIngredient,
   recipeNote,
   recipeStep,
@@ -53,6 +55,12 @@ export async function buildExport({
         where: eq(recipeNote.userId, userId),
         with: { user: { columns: { name: true } } },
       },
+      favorites: { where: eq(recipeFavorite.userId, userId), columns: { id: true } },
+      cooks: {
+        where: eq(recipeCook.userId, userId),
+        columns: { cookedOn: true, rating: true, note: true, createdAt: true },
+        orderBy: [asc(recipeCook.cookedOn), asc(recipeCook.createdAt)],
+      },
     },
   })
 
@@ -74,7 +82,15 @@ export async function buildExport({
         db
           .select({ id: image.id, width: image.width, height: image.height })
           .from(image)
-          .where(inArray(image.id, imageIds))
+          .where(
+            and(
+              inArray(image.id, imageIds),
+              inArray(
+                image.recipeId,
+                recipes.map((r) => r.id)
+              )
+            )
+          )
           .all()
           .map(async (row) => ({
             ...row,
@@ -87,8 +103,10 @@ export async function buildExport({
     version: 1,
     exportedAt: new Date().toISOString(),
     ingredients,
-    recipes: recipes.map((r) => ({
+    recipes: recipes.map(({ favorites, ...r }) => ({
       ...r,
+      favorite: favorites.length > 0,
+      cooks: r.cooks.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
       comments: r.comments.map((c) => ({
         authorName: c.user.name,
         text: c.text,
@@ -194,7 +212,7 @@ export async function applyImport(
     }
 
     for (const entry of doc.recipes) {
-      const { ingredients: lines, steps, comments, notes, ...fields } = entry
+      const { ingredients: lines, steps, comments, notes, favorite, cooks, ...fields } = entry
       const existing = tx
         .select({ createdById: recipe.createdById })
         .from(recipe)
@@ -291,6 +309,31 @@ export async function applyImport(
             })
             .run()
         }
+      }
+
+      if (favorite) {
+        tx.insert(recipeFavorite).values({ recipeId: id, userId }).onConflictDoNothing().run()
+      } else if (favorite === false) {
+        tx.delete(recipeFavorite)
+          .where(and(eq(recipeFavorite.recipeId, id), eq(recipeFavorite.userId, userId)))
+          .run()
+      }
+
+      const logged = new Set(
+        tx
+          .select({ cookedOn: recipeCook.cookedOn, createdAt: recipeCook.createdAt })
+          .from(recipeCook)
+          .where(and(eq(recipeCook.recipeId, id), eq(recipeCook.userId, userId)))
+          .all()
+          .map((c) => `${c.cookedOn}\n${c.createdAt.getTime()}`)
+      )
+      const newCooks = cooks
+        .map((c) => ({ ...c, createdAt: new Date(c.createdAt) }))
+        .filter((c) => !logged.has(`${c.cookedOn}\n${c.createdAt.getTime()}`))
+      if (newCooks.length) {
+        tx.insert(recipeCook)
+          .values(newCooks.map((c) => ({ ...c, recipeId: id, userId })))
+          .run()
       }
     }
 

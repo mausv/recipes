@@ -35,6 +35,8 @@ export const auth = {
   anApp: 'An app',
   consentTitle: (app: string) => `Connect ${app}`,
   consentDescription: (app: string) => `${app} wants access to your Recipes account.`,
+  consentRedirect: 'After you answer, you’ll be sent to',
+  consentCheckHost: 'Only approve if you recognize this address.',
   consentRead: 'Read and change your recipes, ingredients, shopping list and pantry',
   consentStay: 'Stay connected until you revoke access in Settings',
   approve: 'Approve',

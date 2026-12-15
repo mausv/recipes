@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { setupTestDb } from '@/test/db'
+import type { IngredientData } from './validation/ingredient'
 
-const { db, schema, insertUser, insertIngredient } = await setupTestDb()
-const { getIngredient, groupByCategory, listIngredientCategories, listIngredients } =
-  await import('./ingredients')
+const { db, schema, insertUser, insertIngredient, insertGroup, insertRecipe, shareInto } =
+  await setupTestDb()
+const {
+  deleteIngredient,
+  getIngredient,
+  groupByCategory,
+  listIngredientCategories,
+  listIngredients,
+  updateIngredient,
+} = await import('./ingredients')
 
 const user = insertUser()
 const oats = insertIngredient(user.id, { name: 'Rolled oats', brand: 'Quaker', category: 'Grains' })
@@ -86,5 +94,86 @@ describe('groupByCategory', () => {
 
   it('returns no groups for no ingredients', () => {
     expect(groupByCategory([])).toEqual([])
+  })
+})
+
+describe('ingredient usage errors', () => {
+  const ana = insertUser()
+  const ben = insertUser()
+  const home = insertGroup('Home', [ana.id, ben.id])
+
+  function used(ingredientId: string, title: string, ownerId: string, unit = 'g') {
+    const recipe = insertRecipe(ownerId, { title })
+    db.insert(schema.recipeIngredient)
+      .values({ recipeId: recipe.id, ingredientId, quantity: 1, unit, grams: 1, position: 0 })
+      .run()
+    return recipe
+  }
+
+  const eggValues = {
+    name: 'Egg',
+    brand: null,
+    category: null,
+    kcal: 143,
+    protein: 13,
+    carbs: 1,
+    fat: 10,
+    fiber: null,
+    density: 1,
+    source: 'manual',
+    sourceId: null,
+  } satisfies Omit<IngredientData, 'units'>
+
+  function eggWithPieces() {
+    const egg = insertIngredient(ana.id, eggValues)
+    db.insert(schema.ingredientUnit)
+      .values({ ingredientId: egg.id, name: 'piece', grams: 50 })
+      .run()
+    return egg
+  }
+
+  it('names the user’s own and shared recipes that use an ingredient being deleted', () => {
+    const salt = insertIngredient(ana.id, { name: 'Salt' })
+    used(salt.id, 'Bread', ana.id)
+    shareInto(used(salt.id, 'Soup', ben.id).id, home.id, ben.id)
+    expect(deleteIngredient(ana.id, salt.id)).toEqual({
+      error: 'Used by Bread, Soup. Remove it from those recipes first.',
+    })
+  })
+
+  it('counts recipes the user cannot see without naming them', () => {
+    const salt = insertIngredient(ana.id, { name: 'Salt' })
+    used(salt.id, 'Bread', ana.id)
+    used(salt.id, 'Secret stew', insertUser().id)
+    used(salt.id, 'Private pie', ben.id)
+    expect(deleteIngredient(ana.id, salt.id)).toEqual({
+      error: 'Used by Bread and 2 recipes you can’t see. Remove it from those recipes first.',
+    })
+  })
+
+  it('reports only a count when the user can see none of the recipes', () => {
+    const salt = insertIngredient(ana.id, { name: 'Salt' })
+    used(salt.id, 'Secret stew', insertUser().id)
+    expect(deleteIngredient(ana.id, salt.id)).toEqual({
+      error: 'Used by 1 recipe you can’t see. Remove it from those recipes first.',
+    })
+  })
+
+  it('names a visible recipe that uses a custom unit being removed', () => {
+    const egg = eggWithPieces()
+    used(egg.id, 'Secret stew', insertUser().id, 'piece')
+    used(egg.id, 'Omelette', ana.id, 'piece')
+    expect(updateIngredient(ana.id, egg.id, { ...eggValues, units: [] })).toEqual({
+      error: 'Unit "piece" is used by Omelette',
+    })
+  })
+
+  it('counts recipes the user cannot see that use a custom unit being removed', () => {
+    const egg = eggWithPieces()
+    used(egg.id, 'Secret stew', insertUser().id, 'piece')
+    used(egg.id, 'Private pie', ben.id, 'piece')
+    expect(updateIngredient(ana.id, egg.id, { ...eggValues, units: [] })).toEqual({
+      error: 'Unit "piece" is used by 2 recipes you can’t see',
+    })
   })
 })

@@ -1,5 +1,6 @@
 import { auth } from './auth'
 import { common } from './common'
+import { cook } from './cook'
 import { groups } from './groups'
 import { ingredients } from './ingredients'
 import { nav } from './nav'
@@ -9,4 +10,16 @@ import { recipes } from './recipes'
 import { settings } from './settings'
 import { shopping } from './shopping'
 
-export const en = { common, nav, auth, recipes, ingredients, shopping, plan, groups, settings, pdf }
+export const en = {
+  common,
+  nav,
+  auth,
+  recipes,
+  cook,
+  ingredients,
+  shopping,
+  plan,
+  groups,
+  settings,
+  pdf,
+}

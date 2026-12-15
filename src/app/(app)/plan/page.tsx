@@ -10,12 +10,12 @@ import {
   getMonth,
   getWeek,
   isToday,
-  localDate,
   mondayOf,
 } from '@/lib/meal-plan'
 import { getLocale, getT } from '@/lib/i18n-server'
 import { listRecipes } from '@/lib/recipes'
 import { requireUser } from '@/lib/session'
+import { localDate } from '@/lib/utils'
 import { dateSchema, monthSchema } from '@/lib/validation/meal-plan'
 import { AddWeekButton } from './add-week-button'
 import { MonthView } from './month-view'

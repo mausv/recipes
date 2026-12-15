@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { group, groupInvite, groupMember, user } from '@/db/schema'
+import { group, groupInvite, groupMember, recipe, recipeShare, user } from '@/db/schema'
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const ADMIN_ONLY = 'Only group admins can do that'
@@ -86,6 +86,27 @@ export function isAdmin(userId: string, groupId: string) {
   return roleIn(userId, groupId) === 'admin'
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+function endMembership(tx: Tx, groupId: string, userId: string) {
+  const { changes } = tx
+    .delete(groupMember)
+    .where(and(eq(groupMember.userId, userId), eq(groupMember.groupId, groupId)))
+    .run()
+  tx.delete(recipeShare)
+    .where(
+      and(
+        eq(recipeShare.groupId, groupId),
+        inArray(
+          recipeShare.recipeId,
+          tx.select({ id: recipe.id }).from(recipe).where(eq(recipe.createdById, userId))
+        )
+      )
+    )
+    .run()
+  return changes
+}
+
 export function renameGroup(userId: string, groupId: string, name: string) {
   if (!isAdmin(userId, groupId)) return { error: ADMIN_ONLY }
   db.update(group).set({ name }).where(eq(group.id, groupId)).run()
@@ -103,9 +124,7 @@ export function leaveGroup(userId: string, groupId: string) {
   if (role === 'admin' && members.filter((m) => m.role === 'admin').length === 1) {
     return { error: 'You’re the only admin. Make another member an admin before leaving.' }
   }
-  db.delete(groupMember)
-    .where(and(eq(groupMember.userId, userId), eq(groupMember.groupId, groupId)))
-    .run()
+  db.transaction((tx) => endMembership(tx, groupId, userId))
   return {}
 }
 
@@ -128,11 +147,14 @@ export function deleteGroup(groupId: string, actorId: string) {
 export function removeMember(adminId: string, groupId: string, userId: string) {
   if (!isAdmin(adminId, groupId)) return { error: ADMIN_ONLY }
   if (adminId === userId) return { error: 'Use Leave to remove yourself' }
-  const { changes } = db
-    .delete(groupMember)
-    .where(and(eq(groupMember.userId, userId), eq(groupMember.groupId, groupId)))
-    .run()
-  return changes ? {} : { error: 'Member not found' }
+  return db.transaction((tx) => {
+    if (!endMembership(tx, groupId, userId)) return { error: 'Member not found' }
+    tx.update(groupInvite)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(groupInvite.groupId, groupId), isNull(groupInvite.revokedAt)))
+      .run()
+    return {}
+  })
 }
 
 export function createInvite(groupId: string, userId: string) {

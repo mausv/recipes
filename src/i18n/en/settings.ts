@@ -25,6 +25,7 @@ export const settings = {
   connectedApps: 'Connected apps',
   unnamedApp: 'Unnamed app',
   connected: (date: string) => `Connected ${date}`,
+  redirectsTo: (hosts: string) => `Returns to ${hosts}`,
   forScripts: 'For scripts',
   apiKeysDescription: 'API keys work with any MCP client that can send a bearer header.',
   keyCreated: (date: string) => `Created ${date}`,
@@ -38,7 +39,7 @@ export const settings = {
   header: 'Header',
   export: 'Export',
   exportDescription:
-    'Download your recipes and the ingredient library as a JSON file, including comments and your notes.',
+    'Download your recipes and the ingredient library as a JSON file, including comments, your notes, favorites and cook log.',
   includeImages: 'Include images',
   downloadExport: 'Download export',
   import: 'Import',

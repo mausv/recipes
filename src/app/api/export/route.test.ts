@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSession } from '@/lib/session'
@@ -17,6 +18,7 @@ const porridge = db
   .values({ title: 'Porridge', coverImageId: cover.id, createdById: user.id })
   .returning()
   .get()
+db.update(schema.image).set({ recipeId: porridge.id }).where(eq(schema.image.id, cover.id)).run()
 db.insert(schema.recipe).values({ title: 'Toast', createdById: user.id }).run()
 const othersRecipe = insertRecipe(insertUser().id, { title: 'Not mine' })
 
@@ -46,6 +48,10 @@ describe('GET /api/export', () => {
     expect(res.headers.get('content-disposition')).toBe(
       `attachment; filename="recipes-${date}.json"`
     )
+  })
+
+  it('tells caches not to store the export', async () => {
+    expect((await get()).headers.get('cache-control')).toBe('private, no-store')
   })
 
   it('leaves images out by default', async () => {

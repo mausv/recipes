@@ -1,13 +1,14 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { eq, isNull, type SQL } from 'drizzle-orm'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { setupTestDb } from '@/test/db'
 
 const { db, schema, insertUser, insertGroup, insertRecipe, shareInto } = await setupTestDb()
 const { createMcpServer } = await import('./server')
-const { localDate, mondayOf } = await import('@/lib/meal-plan')
+const { mondayOf } = await import('@/lib/meal-plan')
+const { localDate } = await import('@/lib/utils')
 
 const user = insertUser()
 const friend = insertUser()
@@ -79,6 +80,12 @@ describe('mcp server', () => {
     expect(client.getInstructions()).toContain('call list_groups first')
   })
 
+  it('says shared recipes can be edited and only delete and share are owner-only', () => {
+    expect(client.getInstructions()).toContain(
+      'can edit all of them; only the owner can delete or share a recipe'
+    )
+  })
+
   it('lists every tool', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -94,7 +101,9 @@ describe('mcp server', () => {
       'create_group',
       'create_ingredient',
       'create_invite_link',
+      'create_public_link',
       'create_recipe',
+      'delete_cook',
       'delete_ingredient',
       'delete_recipe',
       'get_ingredient',
@@ -102,19 +111,23 @@ describe('mcp server', () => {
       'get_recipe',
       'get_shopping_list',
       'get_week_plan',
+      'import_recipe_from_url',
       'leave_group',
       'list_groups',
       'list_recipe_shares',
       'list_recipes',
       'list_tags',
+      'log_cook',
       'lookup_nutrition',
       'move_bought_to_pantry',
       'move_meal',
       'remove_meal',
       'remove_pantry_item',
       'remove_shopping_items',
+      'revoke_public_link',
       'save_note',
       'search_ingredients',
+      'set_favorite',
       'set_pantry_item',
       'share_recipe',
       'unshare_recipe',
@@ -503,6 +516,136 @@ describe('mcp server', () => {
   })
 })
 
+const asFriend = await connect(friend.id)
+
+describe('mcp search, favorites and cook log', () => {
+  function sharedRecipe(title: string, values: Partial<typeof schema.recipe.$inferInsert> = {}) {
+    const recipe = insertRecipe(user.id, { title, ...values })
+    shareInto(recipe.id, home.id, user.id)
+    return recipe
+  }
+
+  it('finds a recipe by an ingredient name typed without accents', async () => {
+    const chile = await create('create_ingredient', { ...oatsInput, name: 'Chile jalapeño' })
+    const recipeId = await create('create_recipe', {
+      title: 'Pico de gallo',
+      servings: 2,
+      ingredients: [{ ingredientId: chile, quantity: 50, unit: 'g' }],
+      steps: [{ text: 'Chop finely' }],
+    })
+    expect(await call('list_recipes', { q: 'jalapeno' })).toMatchObject({
+      recipes: [{ id: recipeId }],
+    })
+    expect(await call('list_recipes', { q: 'gallo chop' })).toMatchObject({
+      recipes: [{ id: recipeId }],
+    })
+  })
+
+  it('sets and clears a favorite and filters list_recipes by it', async () => {
+    const recipe = sharedRecipe('Favorite flan')
+    expect(await call('set_favorite', { recipeId: recipe.id, favorite: true })).toEqual({})
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({ isFavorite: true })
+    expect(await call('list_recipes', { q: 'flan', favorites: true })).toMatchObject({
+      recipes: [{ id: recipe.id, isFavorite: true }],
+    })
+    await call('set_favorite', { recipeId: recipe.id, favorite: false })
+    expect(await call('list_recipes', { q: 'flan', favorites: true })).toEqual({ recipes: [] })
+  })
+
+  it('keeps a favorite private to the user who set it', async () => {
+    const recipe = sharedRecipe('Private pudding')
+    await call('set_favorite', { recipeId: recipe.id, favorite: true })
+    expect(await asFriend.call('get_recipe', { id: recipe.id })).toMatchObject({
+      isFavorite: false,
+    })
+    expect(
+      await asFriend.call('list_recipes', { q: 'pudding', favorites: true, groupId: home.id })
+    ).toEqual({ recipes: [] })
+  })
+
+  it('refuses to favorite a recipe the user cannot see', async () => {
+    const hidden = insertRecipe(insertUser().id, { title: 'Hidden halva' })
+    expect(await callError('set_favorite', { recipeId: hidden.id, favorite: true })).toEqual([
+      { type: 'text', text: 'Recipe not found' },
+    ])
+  })
+
+  it('logs a cook for today by default and shows it in get_recipe', async () => {
+    const recipe = sharedRecipe('Logged lasagna')
+    const id = await create('log_cook', { recipeId: recipe.id, rating: 4, note: 'Crispy edges' })
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({
+      cookSummary: {
+        count: 1,
+        lastCookedOn: localDate(new Date()),
+        averageRating: 4,
+        ratingCount: 1,
+      },
+      cooks: [
+        {
+          id,
+          cook: 'Ana',
+          isMine: true,
+          cookedOn: localDate(new Date()),
+          rating: 4,
+          note: 'Crispy edges',
+        },
+      ],
+    })
+  })
+
+  it('shows a cook logged by another member with their name', async () => {
+    const recipe = sharedRecipe('Shared shakshuka')
+    await asFriend.call('log_cook', { recipeId: recipe.id, cookedOn: '2026-01-02' })
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({
+      cooks: [{ cook: 'Ana', isMine: false, cookedOn: '2026-01-02', rating: null, note: null }],
+    })
+  })
+
+  it('refuses to log a cook on a recipe the user cannot see', async () => {
+    const hidden = insertRecipe(insertUser().id, { title: 'Hidden hummus' })
+    expect(await callError('log_cook', { recipeId: hidden.id })).toEqual([
+      { type: 'text', text: 'Recipe not found' },
+    ])
+  })
+
+  it('rejects a cook date more than a day in the future', async () => {
+    const recipe = sharedRecipe('Future fajitas')
+    const result = await client.callTool({
+      name: 'log_cook',
+      arguments: { recipeId: recipe.id, cookedOn: '2999-01-01' },
+    })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('The date can’t be in the future')
+  })
+
+  it('deletes only the caller’s own cook entries', async () => {
+    const recipe = sharedRecipe('Deleted dal')
+    const id = await asFriend.create('log_cook', { recipeId: recipe.id })
+    expect(await callError('delete_cook', { id })).toEqual([
+      { type: 'text', text: 'You can only delete your own entries' },
+    ])
+    expect(await asFriend.call('delete_cook', { id })).toEqual({ recipeId: recipe.id })
+    expect(await call('get_recipe', { id: recipe.id })).toMatchObject({ cooks: [] })
+  })
+
+  it('sorts list_recipes by rating and reports the average', async () => {
+    const low = sharedRecipe('Rated risotto low')
+    const high = sharedRecipe('Rated risotto high')
+    await call('log_cook', { recipeId: low.id, rating: 2 })
+    await asFriend.call('log_cook', { recipeId: high.id, rating: 5 })
+    expect(await call('list_recipes', { q: 'rated risotto', sort: 'rating' })).toMatchObject({
+      recipes: [
+        { id: high.id, averageRating: 5 },
+        { id: low.id, averageRating: 2 },
+      ],
+    })
+  })
+
+  it('rejects an unknown sort', async () => {
+    await callError('list_recipes', { sort: 'spiciest' })
+  })
+})
+
 describe('mcp group scoping', () => {
   it('lists the caller’s groups with role and member count', async () => {
     expect(await asCook.call('list_groups')).toEqual({
@@ -530,6 +673,18 @@ describe('mcp group scoping', () => {
     expect(await asCook.call('get_shopping_list', { groupId: kitchen.id })).toMatchObject({
       freeText: [],
     })
+  })
+
+  it('leaves out recipes the caller cannot see from the shopping list', async () => {
+    const hidden = insertRecipe(friend.id, { title: 'Friend’s secret stew' })
+    db.insert(schema.shoppingItem)
+      .values({ groupId: cabin.id, name: 'Stock', recipeId: hidden.id })
+      .run()
+    const list = await asCook.call('get_shopping_list', { groupId: cabin.id })
+    expect(list.freeText).toContainEqual(
+      expect.objectContaining({ name: 'Stock', recipeId: null, recipe: null })
+    )
+    expect(JSON.stringify(list)).not.toContain('Friend’s secret stew')
   })
 
   it('refuses a groupId the caller is not a member of', async () => {
@@ -607,6 +762,63 @@ describe('mcp group scoping', () => {
         expect.objectContaining({ id: source.id, isMine: false }),
       ])
     )
+  })
+
+  it('creates a public link under BETTER_AUTH_URL', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    const { url } = await asCook.call('create_public_link', { recipeId })
+    expect(url).toMatch(/^http:\/\/localhost:3000\/s\/[\w-]{32,}$/)
+  })
+
+  it('returns the same public link when one exists', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    const first = await asCook.call('create_public_link', { recipeId })
+    expect(await asCook.call('create_public_link', { recipeId })).toEqual(first)
+  })
+
+  it('refuses a public link to a recipe shared with you', async () => {
+    const recipeId = insertRecipe(friend.id).id
+    shareInto(recipeId, cabin.id, friend.id)
+    expect(await asCook.callError('create_public_link', { recipeId })).toEqual([
+      { type: 'text', text: 'Only the owner can delete or share this recipe' },
+    ])
+  })
+
+  it('shows the public link in get_recipe for the owner', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    const { url } = await asCook.call('create_public_link', { recipeId })
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: url })
+  })
+
+  it('shows no public link in get_recipe before one is created', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: null })
+  })
+
+  it('hides the public link from group members in get_recipe', async () => {
+    const recipeId = insertRecipe(friend.id).id
+    shareInto(recipeId, cabin.id, friend.id)
+    await (await connect(friend.id)).call('create_public_link', { recipeId })
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: null })
+  })
+
+  it('revokes a public link', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    await asCook.call('create_public_link', { recipeId })
+    expect(await asCook.call('revoke_public_link', { recipeId })).toEqual({})
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: null })
+  })
+
+  it('refuses to revoke the public link of a recipe shared with you', async () => {
+    const recipeId = insertRecipe(friend.id).id
+    shareInto(recipeId, cabin.id, friend.id)
+    const { url } = await (await connect(friend.id)).call('create_public_link', { recipeId })
+    expect(await asCook.callError('revoke_public_link', { recipeId })).toEqual([
+      { type: 'text', text: 'Only the owner can delete or share this recipe' },
+    ])
+    expect(await (await connect(friend.id)).call('get_recipe', { id: recipeId })).toMatchObject({
+      publicUrl: url,
+    })
   })
 
   it('creates a group with the caller as admin', async () => {
@@ -817,5 +1029,104 @@ describe('get_recipe scaleBy', () => {
         scaleBy: { ingredientId: potatoId, quantity },
       })
     ).toEqual([{ type: 'text', text: expect.stringContaining('scaleBy') }])
+  })
+})
+
+describe('import_recipe_from_url', () => {
+  const PAGE_URL = 'http://93.184.216.34/tabbouleh'
+  const page = `<html><script type="application/ld+json">${JSON.stringify({
+    '@type': 'Recipe',
+    name: 'Quinoa tabbouleh',
+    description: 'Fresh.',
+    recipeYield: '4 servings',
+    keywords: 'Salad, Vegan',
+    recipeIngredient: ['200 g quinoa, rinsed', '1 sprig of lovage'],
+    recipeInstructions: [{ '@type': 'HowToStep', text: 'Cook the quinoa.' }],
+    image: 'http://93.184.216.34/tabbouleh.png',
+  })}</script></html>`
+  let quinoaId: string
+
+  beforeAll(async () => {
+    quinoaId = await create('create_ingredient', { ...oatsInput, name: 'Quinoa', units: [] })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function stubPage(body = page) {
+    const fetch = vi.fn(
+      async () => new Response(body, { headers: { 'content-type': 'text/html' } })
+    )
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('returns the parsed draft', async () => {
+    stubPage()
+    expect(await call('import_recipe_from_url', { url: PAGE_URL })).toEqual({
+      title: 'Quinoa tabbouleh',
+      description: `Fresh.\n\nSource: ${PAGE_URL}`,
+      servings: 4,
+      tags: ['salad', 'vegan'],
+      steps: ['Cook the quinoa.'],
+      lines: [
+        {
+          original: '200 g quinoa, rinsed',
+          quantity: 200,
+          unit: 'g',
+          name: 'quinoa',
+          ingredientId: quinoaId,
+          ingredientName: 'Quinoa',
+        },
+        {
+          original: '1 sprig of lovage',
+          quantity: 1,
+          unit: null,
+          name: 'sprig of lovage',
+          ingredientId: null,
+          ingredientName: null,
+        },
+      ],
+    })
+  })
+
+  it('saves nothing and does not download the image', async () => {
+    const fetch = stubPage()
+    const recipes = db.select().from(schema.recipe).all().length
+    const images = db.select().from(schema.image).all().length
+    await call('import_recipe_from_url', { url: PAGE_URL })
+    expect(db.select().from(schema.recipe).all()).toHaveLength(recipes)
+    expect(db.select().from(schema.image).all()).toHaveLength(images)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns a tool error for a private address', async () => {
+    const fetch = stubPage()
+    expect(await callError('import_recipe_from_url', { url: 'http://127.0.0.1:3000/' })).toEqual([
+      { type: 'text', text: 'Links to private or local addresses are not allowed' },
+    ])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('returns a tool error for a page without a recipe', async () => {
+    stubPage('<p>Nothing here</p>')
+    expect(await callError('import_recipe_from_url', { url: PAGE_URL })).toEqual([
+      { type: 'text', text: 'No recipe found on that page' },
+    ])
+  })
+
+  it('rejects a link that is not http or https', async () => {
+    expect(await callError('import_recipe_from_url', { url: 'ftp://example.com/' })).toEqual([
+      { type: 'text', text: expect.stringContaining('Enter a valid http or https link') },
+    ])
+  })
+
+  it('is marked read-only and open-world', async () => {
+    const { tools } = await client.listTools()
+    expect(tools.find((t) => t.name === 'import_recipe_from_url')?.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: true,
+    })
   })
 })

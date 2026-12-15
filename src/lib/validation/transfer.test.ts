@@ -17,6 +17,15 @@ const recipe: ExportDoc['recipes'][number] = {
   steps: [{ text: 'Simmer', imageId: null, imageFocusX: 50, imageFocusY: 50, position: 0 }],
   comments: [{ authorName: 'Ana', text: 'Nice', createdAt: '2026-01-02T03:04:05.678Z' }],
   notes: [{ authorName: 'Ana', text: 'Less salt', updatedAt: '2026-01-02T03:04:05.678Z' }],
+  favorite: true,
+  cooks: [
+    {
+      cookedOn: '2026-01-02',
+      rating: 4,
+      note: 'Extra milk',
+      createdAt: '2026-01-02T20:00:00.000Z',
+    },
+  ],
 }
 
 const doc: ExportDoc = {
@@ -77,6 +86,55 @@ describe('exportSchema', () => {
       coverFocusY: 50,
       steps: [{ imageFocusX: 50, imageFocusY: 50 }],
     })
+  })
+
+  it('accepts a recipe without favorite and cooks from an older export', () => {
+    const legacy = { ...recipe, favorite: undefined, cooks: undefined }
+    const parsed = exportSchema.parse({ ...doc, recipes: [legacy] })
+    expect(parsed.recipes[0].favorite).toBeUndefined()
+    expect(parsed.recipes[0].cooks).toEqual([])
+  })
+
+  it('keeps the favorite flag and cook entries', () => {
+    expect(exportSchema.parse(doc).recipes[0]).toMatchObject({
+      favorite: true,
+      cooks: [{ cookedOn: '2026-01-02', rating: 4, note: 'Extra milk' }],
+    })
+  })
+
+  it.each([0, 6, 3.5])('rejects a cook rating of %s', (rating) => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], rating }] }]
+    expect(exportSchema.safeParse({ ...doc, recipes }).success).toBe(false)
+  })
+
+  it('rejects a cook with an invalid date', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], cookedOn: '2026-02-30' }] }]
+    expect(firstError({ ...doc, recipes })).toBe('Pick a valid date')
+  })
+
+  it('rejects a cook dated in the future', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], cookedOn: '9999-12-31' }] }]
+    expect(firstError({ ...doc, recipes })).toBe('The date can’t be in the future')
+  })
+
+  it('rejects a cook note over 200 characters', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], note: 'a'.repeat(201) }] }]
+    expect(firstError({ ...doc, recipes })).toBe('Keep the note to 200 characters')
+  })
+
+  it('stores a blank cook note as no note', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], note: ' ' }] }]
+    expect(exportSchema.parse({ ...doc, recipes }).recipes[0].cooks[0].note).toBeNull()
+  })
+
+  it('rejects a recipe title over the recipe limit', () => {
+    const recipes = [{ ...recipe, title: 'a'.repeat(201) }]
+    expect(firstError({ ...doc, recipes })).toBe('Title must be 200 characters or less')
+  })
+
+  it('rejects a step over the recipe limit', () => {
+    const recipes = [{ ...recipe, steps: [{ ...recipe.steps[0], text: 'a'.repeat(5_001) }] }]
+    expect(firstError({ ...doc, recipes })).toBe('Steps must be 5,000 characters or less')
   })
 
   it('rejects a focus point outside 0 to 100', () => {

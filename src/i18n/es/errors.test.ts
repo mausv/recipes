@@ -8,6 +8,14 @@ const sourceMessages = [
   'Quantity must be > 0',
   'Steps cannot be empty',
   'Title is required',
+  'Title must be 200 characters or less',
+  'Description must be 10,000 characters or less',
+  'Steps must be 5,000 characters or less',
+  'Tags must be 100 characters or less',
+  'Group names must be 100 characters or less',
+  'A recipe can have up to 300 ingredients',
+  'A recipe can have up to 200 steps',
+  'A recipe can have up to 50 tags',
   'Servings must be a whole number',
   'Servings must be at least 1',
   'Servings must be a number',
@@ -23,6 +31,8 @@ const sourceMessages = [
   'Write a note',
   'Keep the note to 200 characters',
   'Pick a recipe or write a note',
+  'The date can’t be in the future',
+  'Rating must be a whole number from 1 to 5',
   'Nothing to change',
   'Invalid image id',
   'Unsupported export version, expected version 1',
@@ -47,6 +57,8 @@ const sourceMessages = [
   'Recipe not found',
   'Comment not found',
   'You can only delete your own comments',
+  'Cook entry not found',
+  'You can only delete your own entries',
   'Connection not found',
   'Unknown ingredient',
   'Only the owner can delete or share this recipe',
@@ -89,13 +101,21 @@ const sourceMessages = [
   'Unauthorized',
   'Failed to get session',
   'Used by Pancakes. Remove it from those recipes first.',
+  'Used by Pancakes and 2 recipes you can’t see. Remove it from those recipes first.',
+  'Used by 1 recipe you can’t see. Remove it from those recipes first.',
   'Unit "slice" is used by Toast',
+  'Unit "slice" is used by 3 recipes you can’t see',
   'Unknown unit "slice" for Bread',
   'Image 123 is not a valid WebP image',
   '"Toast" uses an ingredient missing from the file',
   'Invalid export file: Invalid input at recipes.0.title',
   'Focus must be a whole number',
   'Focus must be between 0 and 100',
+  'Enter a valid http or https link',
+  'Links to private or local addresses are not allowed',
+  'Could not load that page',
+  'That link is not a web page',
+  'No recipe found on that page',
 ]
 
 describe('Spanish errors', () => {
@@ -120,6 +140,23 @@ describe('Spanish errors', () => {
     )
     expect(translateError('"Mom\'s pie" uses an ingredient missing from the file', 'es')).toBe(
       '"Mom\'s pie" usa un ingrediente que no está en el archivo'
+    )
+  })
+
+  it('translates ingredient usage that includes recipes the user cannot see', () => {
+    expect(
+      translateError(
+        'Used by Pancakes, Waffles and 2 recipes you can’t see. Remove it from those recipes first.',
+        'es'
+      )
+    ).toBe(
+      'Se usa en Pancakes, Waffles y 2 recetas que no puedes ver. Quítalo de esas recetas primero.'
+    )
+    expect(
+      translateError('Used by 1 recipe you can’t see. Remove it from those recipes first.', 'es')
+    ).toBe('Se usa en 1 receta que no puedes ver. Quítalo de esas recetas primero.')
+    expect(translateError('Unit "slice" is used by 2 recipes you can’t see', 'es')).toBe(
+      'La unidad "slice" se usa en 2 recetas que no puedes ver'
     )
   })
 

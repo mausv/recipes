@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import type { RecipeData } from '@/lib/validation/recipe'
 import { pngBuffer, setupTestDb } from '@/test/db'
@@ -7,6 +7,7 @@ import { pngBuffer, setupTestDb } from '@/test/db'
 const { db, schema, insertUser, insertIngredient, insertGroup, insertRecipe, shareInto } =
   await setupTestDb()
 const { imagePath, saveImage } = await import('./images')
+const { updateIngredient } = await import('./ingredients')
 const {
   copyRecipe,
   createRecipe,
@@ -168,8 +169,8 @@ describe('listRecipes', () => {
     expect(ids({ q: 'vegan' })).toEqual([salad.id])
   })
 
-  it('treats % in the search as a literal character', () => {
-    expect(ids({ q: '%' })).toEqual([])
+  it('treats a punctuation-only search as no search', () => {
+    expect(ids({ q: '%' })).toEqual(ids({}))
   })
 
   it('filters by an exact tag', () => {
@@ -516,6 +517,99 @@ describe('owner-only changes', () => {
   })
 })
 
+describe('image references', () => {
+  const other = insertUser()
+
+  async function othersImage() {
+    const photo = await saveImage(await pngBuffer())
+    const recipe = insertRecipe(other.id, { title: 'Private', coverImageId: photo.id })
+    db.update(schema.image).set({ recipeId: recipe.id }).where(eq(schema.image.id, photo.id)).run()
+    return photo.id
+  }
+
+  function imageRow(id: string) {
+    return db.select().from(schema.image).where(eq(schema.image.id, id)).get()
+  }
+
+  function created(values: Partial<RecipeData> = {}) {
+    const result = createRecipe(user.id, { ...emptyRecipe, ...values })
+    if (result.error !== undefined) throw new Error(result.error)
+    return result.id
+  }
+
+  it('attaches a fresh upload used as the cover on create', async () => {
+    const photo = await saveImage(await pngBuffer())
+    const id = created({ coverImageId: photo.id })
+    expect(imageRow(photo.id)?.recipeId).toBe(id)
+  })
+
+  it('refuses to create a recipe with another recipe’s image as the cover', async () => {
+    const photo = await othersImage()
+    expect(createRecipe(user.id, { ...emptyRecipe, coverImageId: photo })).toEqual({
+      error: 'Invalid image id',
+    })
+  })
+
+  it('refuses to create a recipe with another recipe’s image on a step', async () => {
+    const photo = await othersImage()
+    expect(
+      createRecipe(user.id, { ...emptyRecipe, steps: [{ text: 'Plate', imageId: photo }] })
+    ).toEqual({ error: 'Invalid image id' })
+  })
+
+  it('refuses an image id that does not exist', () => {
+    expect(createRecipe(user.id, { ...emptyRecipe, coverImageId: 'missing' })).toEqual({
+      error: 'Invalid image id',
+    })
+  })
+
+  it('refuses to update a recipe to use another recipe’s image', async () => {
+    const id = created()
+    const photo = await othersImage()
+    expect(await updateRecipe(id, user.id, { ...emptyRecipe, coverImageId: photo })).toEqual({
+      error: 'Invalid image id',
+    })
+    expect(imageRow(photo)?.recipeId).not.toBe(id)
+  })
+
+  it('keeps accepting the recipe’s own images on update', async () => {
+    const cover = await saveImage(await pngBuffer())
+    const step = await saveImage(await pngBuffer())
+    const id = created({ coverImageId: cover.id, steps: [{ text: 'Plate', imageId: step.id }] })
+    expect(
+      await updateRecipe(id, user.id, {
+        ...emptyRecipe,
+        coverImageId: cover.id,
+        steps: [{ text: 'Plate', imageId: step.id }],
+      })
+    ).toEqual({ id })
+  })
+
+  it('refuses to set another recipe’s image as the cover', async () => {
+    const id = created()
+    const photo = await othersImage()
+    expect(await setCoverImage(id, user.id, photo)).toEqual({ error: 'Invalid image id' })
+    expect(
+      db.select().from(schema.recipe).where(eq(schema.recipe.id, id)).get()?.coverImageId
+    ).toBe(null)
+  })
+
+  it('keeps another recipe’s image when a cover that pointed at it is replaced', async () => {
+    const photo = await othersImage()
+    const mine = insertRecipe(user.id, { coverImageId: photo })
+    expect(await setCoverImage(mine.id, user.id, null)).toEqual({})
+    expect(imageRow(photo)).toBeDefined()
+    expect(fs.existsSync(imagePath(photo))).toBe(true)
+  })
+
+  it('still deletes the recipe’s own previous cover', async () => {
+    const photo = await saveImage(await pngBuffer())
+    const id = created({ coverImageId: photo.id })
+    await setCoverImage(id, user.id, null)
+    expect(imageRow(photo.id)).toBeUndefined()
+  })
+})
+
 describe('copyRecipe', () => {
   const owner = insertUser()
   const friend = insertUser()
@@ -740,5 +834,415 @@ describe('shareRecipe and unshareRecipe', () => {
       error: 'Only the owner can delete or share this recipe',
     })
     expect(listRecipeShares(recipe.id)).toHaveLength(1)
+  })
+})
+
+function searchKitchen(name: string) {
+  const cook = insertUser()
+  const kitchen = insertGroup(name, [cook.id])
+
+  function searchable(
+    values: Partial<typeof schema.recipe.$inferInsert>,
+    ingredientIds: string[] = [],
+    steps: string[] = []
+  ) {
+    const recipe = insertRecipe(cook.id, values)
+    ingredientIds.forEach((ingredientId, position) =>
+      db
+        .insert(schema.recipeIngredient)
+        .values({ recipeId: recipe.id, ingredientId, quantity: 1, unit: 'g', grams: 1, position })
+        .run()
+    )
+    steps.forEach((text, position) =>
+      db.insert(schema.recipeStep).values({ recipeId: recipe.id, text, position }).run()
+    )
+    return recipe
+  }
+
+  function find(q: string, filters: Partial<Parameters<typeof listRecipes>[0]> = {}) {
+    return listRecipes({ userId: cook.id, groupId: kitchen.id, scope: 'all', q, ...filters }).map(
+      (r) => r.title
+    )
+  }
+
+  return { cook, kitchen, searchable, find }
+}
+
+describe('listRecipes full-text search', () => {
+  const { cook, searchable, find } = searchKitchen('Search')
+  const chicken = insertIngredient(cook.id, { name: 'Chicken thigh' })
+  const jalapeno = insertIngredient(cook.id, { name: 'Jalapeño' })
+  const lime = insertIngredient(cook.id, { name: 'Limón' })
+  searchable(
+    {
+      title: 'Chicken soup',
+      description: 'A warming bowl for cold nights',
+      tags: ['dinner'],
+      createdAt: new Date(1000),
+    },
+    [chicken.id],
+    ['Simmer gently for an hour']
+  )
+  searchable(
+    { title: 'Salsa verde', tags: ['mexicana'], createdAt: new Date(2000) },
+    [jalapeno.id, lime.id],
+    ['Blend it']
+  )
+  searchable({ title: 'Café de olla', description: 'Con piloncillo', createdAt: new Date(3000) })
+
+  it('matches a word in the title', () => {
+    expect(find('soup')).toEqual(['Chicken soup'])
+  })
+
+  it('matches a word in the description', () => {
+    expect(find('warming')).toEqual(['Chicken soup'])
+  })
+
+  it('matches a tag', () => {
+    expect(find('mexicana')).toEqual(['Salsa verde'])
+  })
+
+  it('matches an ingredient name', () => {
+    expect(find('thigh')).toEqual(['Chicken soup'])
+  })
+
+  it('matches the text of a step', () => {
+    expect(find('simmer')).toEqual(['Chicken soup'])
+  })
+
+  it('ignores case', () => {
+    expect(find('SALSA')).toEqual(['Salsa verde'])
+  })
+
+  it('finds an accented ingredient from a query without accents', () => {
+    expect(find('jalapeno')).toEqual(['Salsa verde'])
+    expect(find('limon')).toEqual(['Salsa verde'])
+  })
+
+  it('finds an accented title from a query without accents', () => {
+    expect(find('cafe')).toEqual(['Café de olla'])
+  })
+
+  it('finds unaccented text from an accented query', () => {
+    expect(find('sálsa')).toEqual(['Salsa verde'])
+  })
+
+  it('matches the start of a word as the user types', () => {
+    expect(find('chick')).toEqual(['Chicken soup'])
+  })
+
+  it('does not match the middle of a word', () => {
+    expect(find('icken')).toEqual([])
+  })
+
+  it('requires every word of the query to match', () => {
+    expect(find('chicken blend')).toEqual([])
+  })
+
+  it('matches words found in different fields of the same recipe', () => {
+    expect(find('chicken simmer dinner')).toEqual(['Chicken soup'])
+  })
+
+  it.each([
+    ['"chicken soup"', ['Chicken soup']],
+    ['-soup', ['Chicken soup']],
+    ['chick*', ['Chicken soup']],
+    ['soup^', ['Chicken soup']],
+    ['(soup)', ['Chicken soup']],
+    ['chicken OR salsa', []],
+    ['chicken NOT salsa', []],
+    ['title:salsa', []],
+    ['NEAR(chicken soup)', []],
+    ['"', ['Café de olla', 'Salsa verde', 'Chicken soup']],
+  ])('treats %j as plain words', (q, titles) => {
+    expect(find(q)).toEqual(titles)
+  })
+
+  it('keeps the tag filter alongside the search', () => {
+    expect(find('chicken', { tag: 'dinner' })).toEqual(['Chicken soup'])
+    expect(find('chicken', { tag: 'mexicana' })).toEqual([])
+  })
+})
+
+describe('listRecipes search ranking', () => {
+  const { searchable, find } = searchKitchen('Ranking')
+  searchable({ title: 'Rice pudding', createdAt: new Date(1000) })
+  searchable({ title: 'Black beans', createdAt: new Date(2000) }, [], ['Serve over rice'])
+
+  it('ranks a title match above a match in another field', () => {
+    expect(find('rice')).toEqual(['Rice pudding', 'Black beans'])
+  })
+
+  it('uses a chosen sort instead of relevance', () => {
+    expect(find('rice', { sort: 'newest' })).toEqual(['Black beans', 'Rice pudding'])
+  })
+
+  it('keeps the newest first without a search', () => {
+    expect(find('')).toEqual(['Black beans', 'Rice pudding'])
+  })
+})
+
+describe('listRecipes search scope', () => {
+  const ana = insertUser()
+  const ben = insertUser()
+  const kitchen = insertGroup('Scope kitchen', [ana.id, ben.id])
+  const foreign = insertGroup('Scope foreign', [ben.id])
+  insertRecipe(ana.id, { title: 'Ana’s zucchini' })
+  shareInto(insertRecipe(ben.id, { title: 'Ben’s shared zucchini' }).id, kitchen.id, ben.id)
+  insertRecipe(ben.id, { title: 'Ben’s private zucchini' })
+  shareInto(insertRecipe(ben.id, { title: 'Ben’s foreign zucchini' }).id, foreign.id, ben.id)
+
+  function find(scope: 'all' | 'mine' | 'group') {
+    return listRecipes({ userId: ana.id, groupId: kitchen.id, scope, q: 'zucchini' })
+      .map((r) => r.title)
+      .sort()
+  }
+
+  it.each([
+    ['all', ['Ana’s zucchini', 'Ben’s shared zucchini']],
+    ['mine', ['Ana’s zucchini']],
+    ['group', ['Ben’s shared zucchini']],
+  ] as const)('only finds recipes inside the %s scope', (scope, titles) => {
+    expect(find(scope)).toEqual(titles)
+  })
+})
+
+describe('search index', () => {
+  const { cook, searchable, find } = searchKitchen('Index')
+  const flour = insertIngredient(cook.id, { name: 'Spelt flour' })
+  const yeast = insertIngredient(cook.id, { name: 'Dry yeast' })
+
+  function created(values: Partial<RecipeData>) {
+    const result = createRecipe(cook.id, { ...emptyRecipe, ...values })
+    if (result.error !== undefined) throw new Error(result.error)
+    return result.id
+  }
+
+  function indexRows(recipeId: string) {
+    return db.all(sql`select recipe_id from recipe_search where recipe_id = ${recipeId}`)
+  }
+
+  it('indexes a recipe created through createRecipe', () => {
+    created({
+      title: 'Flatbread',
+      ingredients: [{ ingredientId: flour.id, quantity: 200, unit: 'g', groupName: null }],
+      steps: [{ text: 'Knead the dough', imageId: null }],
+    })
+    expect(find('knead')).toEqual(['Flatbread'])
+    expect(find('spelt')).toEqual(['Flatbread'])
+  })
+
+  it('reindexes a recipe whose title changes', async () => {
+    const id = created({ title: 'Brioche' })
+    await updateRecipe(id, cook.id, { ...emptyRecipe, title: 'Focaccia' })
+    expect(find('brioche')).toEqual([])
+    expect(find('focaccia')).toEqual(['Focaccia'])
+  })
+
+  it('reindexes the steps and lines an update replaces', async () => {
+    const id = created({
+      title: 'Rolls',
+      ingredients: [{ ingredientId: flour.id, quantity: 200, unit: 'g', groupName: null }],
+      steps: [{ text: 'Proof overnight', imageId: null }],
+    })
+    await updateRecipe(id, cook.id, {
+      ...emptyRecipe,
+      title: 'Rolls',
+      ingredients: [{ ingredientId: yeast.id, quantity: 7, unit: 'g', groupName: null }],
+      steps: [{ text: 'Shape quickly', imageId: null }],
+    })
+    expect(find('rolls overnight')).toEqual([])
+    expect(find('rolls spelt')).toEqual([])
+    expect(find('rolls shape yeast')).toEqual(['Rolls'])
+  })
+
+  it('reindexes a recipe whose tags change', () => {
+    const recipe = searchable({ title: 'Tagged loaf' })
+    db.update(schema.recipe)
+      .set({ tags: ['sourdough'] })
+      .where(eq(schema.recipe.id, recipe.id))
+      .run()
+    expect(find('sourdough')).toEqual(['Tagged loaf'])
+  })
+
+  it('removes a deleted recipe from the index', async () => {
+    const recipe = searchable({ title: 'Doomed bagel' }, [flour.id], ['Boil'])
+    await deleteRecipe(recipe.id, cook.id)
+    expect(indexRows(recipe.id)).toEqual([])
+  })
+
+  it('indexes a step added on its own', () => {
+    const recipe = searchable({ title: 'Pretzel' })
+    db.insert(schema.recipeStep)
+      .values({ recipeId: recipe.id, text: 'Dip in lye', position: 0 })
+      .run()
+    expect(find('lye')).toEqual(['Pretzel'])
+  })
+
+  it('reindexes an edited step', () => {
+    const recipe = searchable({ title: 'Ciabatta' }, [], ['Fold gently'])
+    db.update(schema.recipeStep)
+      .set({ text: 'Stretch gently' })
+      .where(eq(schema.recipeStep.recipeId, recipe.id))
+      .run()
+    expect(find('fold')).toEqual([])
+    expect(find('stretch')).toEqual(['Ciabatta'])
+  })
+
+  it('reindexes after a step is removed', () => {
+    const recipe = searchable({ title: 'Baguette' }, [], ['Score deeply'])
+    db.delete(schema.recipeStep).where(eq(schema.recipeStep.recipeId, recipe.id)).run()
+    expect(find('score')).toEqual([])
+    expect(find('baguette')).toEqual(['Baguette'])
+  })
+
+  it('indexes an ingredient line added on its own', () => {
+    const recipe = searchable({ title: 'Pizza base' })
+    db.insert(schema.recipeIngredient)
+      .values({
+        recipeId: recipe.id,
+        ingredientId: yeast.id,
+        quantity: 1,
+        unit: 'g',
+        grams: 1,
+        position: 0,
+      })
+      .run()
+    expect(find('pizza yeast')).toEqual(['Pizza base'])
+  })
+
+  it('reindexes a line that switches ingredient', () => {
+    const recipe = searchable({ title: 'Crackers' }, [flour.id])
+    db.update(schema.recipeIngredient)
+      .set({ ingredientId: yeast.id })
+      .where(eq(schema.recipeIngredient.recipeId, recipe.id))
+      .run()
+    expect(find('crackers spelt')).toEqual([])
+    expect(find('crackers yeast')).toEqual(['Crackers'])
+  })
+
+  it('reindexes after a line is removed', () => {
+    const recipe = searchable({ title: 'Pita' }, [flour.id])
+    db.delete(schema.recipeIngredient).where(eq(schema.recipeIngredient.recipeId, recipe.id)).run()
+    expect(find('pita spelt')).toEqual([])
+  })
+
+  it('reindexes the recipes that use an ingredient when it is renamed', () => {
+    const shallot = insertIngredient(cook.id, { name: 'Banana shallot' })
+    searchable({ title: 'Vinaigrette' }, [shallot.id])
+    const { brand, category, kcal, protein, carbs, fat, fiber, density, source, sourceId } = shallot
+    const renamed = { brand, category, kcal, protein, carbs, fat, fiber, density, source, sourceId }
+    expect(
+      updateIngredient(cook.id, shallot.id, { ...renamed, name: 'Echalion', units: [] })
+    ).toEqual({ id: shallot.id })
+    expect(find('shallot')).toEqual([])
+    expect(find('echalion')).toEqual(['Vinaigrette'])
+  })
+
+  it('indexes a copied recipe', async () => {
+    const recipe = searchable({ title: 'Grissini' }, [], ['Roll thin'])
+    const result = await copyRecipe(recipe.id, cook.id)
+    expect(result).toHaveProperty('id')
+    expect(find('grissini thin')).toEqual(['Grissini', 'Grissini'])
+  })
+})
+
+describe('listRecipes favorites, ratings and sorting', () => {
+  const uma = insertUser()
+  const ben = insertUser()
+  const kitchen = insertGroup('Sorting', [uma.id, ben.id])
+  const apple = insertRecipe(uma.id, { title: 'Apple tart', createdAt: new Date(1000) })
+  const arbol = insertRecipe(uma.id, { title: 'Árbol de pan', createdAt: new Date(2000) })
+  const banana = insertRecipe(uma.id, { title: 'banana bread', createdAt: new Date(3000) })
+  const zucchini = insertRecipe(uma.id, { title: 'Zucchini fritters', createdAt: new Date(4000) })
+  shareInto(zucchini.id, kitchen.id, uma.id)
+  db.insert(schema.recipeFavorite)
+    .values([
+      { userId: uma.id, recipeId: apple.id },
+      { userId: uma.id, recipeId: banana.id },
+      { userId: ben.id, recipeId: zucchini.id },
+    ])
+    .run()
+  db.insert(schema.recipeCook)
+    .values([
+      { recipeId: apple.id, userId: uma.id, cookedOn: '2026-01-05', rating: 3 },
+      { recipeId: apple.id, userId: ben.id, cookedOn: '2026-03-01', rating: 5 },
+      { recipeId: arbol.id, userId: uma.id, cookedOn: '2026-02-01', rating: null },
+      { recipeId: banana.id, userId: uma.id, cookedOn: '2026-01-10', rating: 2 },
+    ])
+    .run()
+
+  function list(userId: string, filters: Partial<Parameters<typeof listRecipes>[0]> = {}) {
+    return listRecipes({ userId, groupId: kitchen.id, scope: 'all', ...filters })
+  }
+
+  function titles(userId: string, filters: Partial<Parameters<typeof listRecipes>[0]> = {}) {
+    return list(userId, filters).map((r) => r.title)
+  }
+
+  it('lists only the user’s favorites with the favorites filter', () => {
+    expect(titles(uma.id, { favorites: true })).toEqual(['banana bread', 'Apple tart'])
+  })
+
+  it('keeps favorites private to the user who set them', () => {
+    expect(titles(ben.id, { favorites: true })).toEqual(['Zucchini fritters'])
+    expect(list(uma.id).find((r) => r.id === zucchini.id)?.isFavorite).toBe(false)
+  })
+
+  it('flags the user’s favorites on each row', () => {
+    expect(list(uma.id).map((r) => [r.title, r.isFavorite])).toEqual([
+      ['Zucchini fritters', false],
+      ['banana bread', true],
+      ['Árbol de pan', false],
+      ['Apple tart', true],
+    ])
+  })
+
+  it('combines the favorites filter with the search', () => {
+    expect(titles(uma.id, { favorites: true, q: 'apple' })).toEqual(['Apple tart'])
+  })
+
+  it('combines the favorites filter with the scope', () => {
+    expect(titles(uma.id, { favorites: true, scope: 'group' })).toEqual([])
+  })
+
+  it('averages the ratings from everyone, ignoring unrated entries', () => {
+    expect(list(uma.id).map((r) => [r.title, r.averageRating])).toEqual([
+      ['Zucchini fritters', null],
+      ['banana bread', 2],
+      ['Árbol de pan', null],
+      ['Apple tart', 4],
+    ])
+  })
+
+  it('reports the latest cooked date from everyone', () => {
+    expect(list(uma.id).find((r) => r.id === apple.id)?.lastCookedOn).toBe('2026-03-01')
+  })
+
+  it('sorts by the most recently cooked, uncooked recipes last', () => {
+    expect(titles(uma.id, { sort: 'cooked' })).toEqual([
+      'Apple tart',
+      'Árbol de pan',
+      'banana bread',
+      'Zucchini fritters',
+    ])
+  })
+
+  it('sorts by the average rating, unrated recipes last', () => {
+    expect(titles(uma.id, { sort: 'rating' })).toEqual([
+      'Apple tart',
+      'banana bread',
+      'Zucchini fritters',
+      'Árbol de pan',
+    ])
+  })
+
+  it('sorts by title ignoring case and accents', () => {
+    expect(titles(uma.id, { sort: 'title' })).toEqual([
+      'Apple tart',
+      'Árbol de pan',
+      'banana bread',
+      'Zucchini fritters',
+    ])
   })
 })

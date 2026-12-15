@@ -1,5 +1,6 @@
 import { verifyJwsAccessToken } from 'better-auth/oauth2'
 import { and, desc, eq } from 'drizzle-orm'
+import { z } from 'zod'
 import { db } from '@/db'
 import { oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken } from '@/db/schema'
 import { auth, issuer, mcpResource } from './auth'
@@ -30,11 +31,23 @@ export async function verifyAccessToken(token: string) {
   return consent ? payload.sub : null
 }
 
+export function redirectHost(uri: string) {
+  const url = new URL(uri)
+  return url.host || url.protocol
+}
+
+// Better Auth stores string arrays as JSON text, which the json column then encodes again.
+const storedUris = z
+  .string()
+  .transform((value): unknown => JSON.parse(value))
+  .pipe(z.array(z.string()))
+
 export function listConnectedClients(userId: string) {
   return db
     .select({
       clientId: oauthConsent.clientId,
       name: oauthClient.name,
+      redirectUris: oauthClient.redirectUris,
       connectedAt: oauthConsent.createdAt,
     })
     .from(oauthConsent)
@@ -42,6 +55,10 @@ export function listConnectedClients(userId: string) {
     .where(eq(oauthConsent.userId, userId))
     .orderBy(desc(oauthConsent.createdAt))
     .all()
+    .map(({ redirectUris, ...client }) => ({
+      ...client,
+      redirectHosts: [...new Set(storedUris.parse(redirectUris).map(redirectHost))],
+    }))
 }
 
 export function revokeConnectedClient(userId: string, clientId: string) {

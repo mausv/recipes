@@ -424,6 +424,39 @@ export const recipeNote = sqliteTable(
   (table) => [uniqueIndex('recipe_note_recipe_user_idx').on(table.recipeId, table.userId)]
 )
 
+export const recipeFavorite = sqliteTable(
+  'recipe_favorite',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    recipeId: text('recipe_id')
+      .notNull()
+      .references(() => recipe.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('recipe_favorite_user_recipe_idx').on(table.userId, table.recipeId)]
+)
+
+export const recipeCook = sqliteTable(
+  'recipe_cook',
+  {
+    id: id(),
+    recipeId: text('recipe_id')
+      .notNull()
+      .references(() => recipe.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    cookedOn: text('cooked_on').notNull(),
+    rating: integer('rating'),
+    note: text('note'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('recipe_cook_recipe_idx').on(table.recipeId)]
+)
+
 export const group = sqliteTable('group', {
   id: id(),
   name: text('name').notNull(),
@@ -491,6 +524,19 @@ export const recipeShare = sqliteTable(
     index('recipe_share_group_idx').on(table.groupId),
   ]
 )
+
+export const recipePublicLink = sqliteTable('recipe_public_link', {
+  id: id(),
+  recipeId: text('recipe_id')
+    .notNull()
+    .unique()
+    .references(() => recipe.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  createdById: text('created_by_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+})
 
 export const mealPlanEntry = sqliteTable(
   'meal_plan_entry',
@@ -560,6 +606,8 @@ export const userRelations = relations(user, ({ many }) => ({
   recipes: many(recipe),
   comments: many(recipeComment),
   notes: many(recipeNote),
+  favorites: many(recipeFavorite),
+  cooks: many(recipeCook),
   groupMemberships: many(groupMember),
 }))
 
@@ -658,6 +706,8 @@ export const recipeRelations = relations(recipe, ({ one, many }) => ({
   steps: many(recipeStep),
   comments: many(recipeComment),
   notes: many(recipeNote),
+  favorites: many(recipeFavorite),
+  cooks: many(recipeCook),
   shoppingItems: many(shoppingItem),
   shares: many(recipeShare),
   mealPlanEntries: many(mealPlanEntry),
@@ -692,6 +742,16 @@ export const recipeCommentRelations = relations(recipeComment, ({ one }) => ({
 export const recipeNoteRelations = relations(recipeNote, ({ one }) => ({
   recipe: one(recipe, { fields: [recipeNote.recipeId], references: [recipe.id] }),
   user: one(user, { fields: [recipeNote.userId], references: [user.id] }),
+}))
+
+export const recipeFavoriteRelations = relations(recipeFavorite, ({ one }) => ({
+  recipe: one(recipe, { fields: [recipeFavorite.recipeId], references: [recipe.id] }),
+  user: one(user, { fields: [recipeFavorite.userId], references: [user.id] }),
+}))
+
+export const recipeCookRelations = relations(recipeCook, ({ one }) => ({
+  recipe: one(recipe, { fields: [recipeCook.recipeId], references: [recipe.id] }),
+  user: one(user, { fields: [recipeCook.userId], references: [user.id] }),
 }))
 
 export const groupRelations = relations(group, ({ one, many }) => ({

@@ -28,6 +28,7 @@ export const settings: typeof en = {
   connectedApps: 'Apps conectadas',
   unnamedApp: 'App sin nombre',
   connected: (date) => `Conectada el ${date}`,
+  redirectsTo: (hosts) => `Regresa a ${hosts}`,
   forScripts: 'Para scripts',
   apiKeysDescription:
     'Las claves de API funcionan con cualquier cliente MCP que pueda enviar un encabezado bearer.',
@@ -42,7 +43,7 @@ export const settings: typeof en = {
   header: 'Encabezado',
   export: 'Exportar',
   exportDescription:
-    'Descarga tus recetas y la biblioteca de ingredientes en un archivo JSON, con comentarios y tus notas.',
+    'Descarga tus recetas y la biblioteca de ingredientes en un archivo JSON, con comentarios, tus notas, tus favoritas y tu registro de cocina.',
   includeImages: 'Incluir imágenes',
   downloadExport: 'Descargar exportación',
   import: 'Importar',

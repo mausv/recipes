@@ -89,6 +89,10 @@ describe('GET /api/recipes/[id]/pdf', () => {
     )
   })
 
+  it('tells caches not to store the PDF', async () => {
+    expect((await get(recipe.id)).headers.get('cache-control')).toBe('private, no-store')
+  })
+
   it('accepts servings and mode', async () => {
     const res = await get(recipe.id, '?servings=5&mode=split')
     expect(res.status).toBe(200)

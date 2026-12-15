@@ -42,6 +42,10 @@ describe('GET /api/nutrition/search', () => {
     expect(await res.json()).toEqual([oats])
   })
 
+  it('tells caches not to store the results', async () => {
+    expect((await get('?q=oats')).headers.get('cache-control')).toBe('private, no-store')
+  })
+
   it('searches for the trimmed query', async () => {
     await get('?q=%20rolled%20oats%20')
     expect(searchNutrition).toHaveBeenCalledWith('rolled oats')

@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { focusSchema, recipeSchema } from './recipe'
+import { cookSchema } from './cook'
+import { focusSchema, recipeIngredientSchema, recipeSchema, recipeStepSchema } from './recipe'
 
 const id = z.string().min(1)
 const amount = z.number().min(0)
@@ -24,8 +25,8 @@ const exportIngredientSchema = z.object({
 
 const exportRecipeSchema = z.object({
   id,
-  title: z.string().trim().min(1),
-  description: z.string().nullable(),
+  title: recipeSchema.shape.title,
+  description: recipeSchema.shape.description,
   servings: z.int().positive(),
   cookedWeightGrams: z.number().positive().nullable(),
   tags: recipeSchema.shape.tags,
@@ -38,13 +39,13 @@ const exportRecipeSchema = z.object({
       quantity: z.number().positive(),
       unit: z.string().min(1),
       grams: amount,
-      groupName: z.string().nullable(),
+      groupName: recipeIngredientSchema.shape.groupName,
       position: z.int().min(0),
     })
   ),
   steps: z.array(
     z.object({
-      text: z.string().min(1),
+      text: recipeStepSchema.shape.text,
       imageId: imageId.nullable(),
       imageFocusX: focus,
       imageFocusY: focus,
@@ -57,6 +58,17 @@ const exportRecipeSchema = z.object({
   notes: z.array(
     z.object({ authorName: z.string(), text: z.string().min(1), updatedAt: z.iso.datetime() })
   ),
+  favorite: z.boolean().optional(),
+  cooks: z
+    .array(
+      z.object({
+        cookedOn: cookSchema.shape.cookedOn,
+        rating: z.int().min(1).max(5).nullable(),
+        note: cookSchema.shape.note,
+        createdAt: z.iso.datetime(),
+      })
+    )
+    .default([]),
 })
 
 const exportImageSchema = z.object({

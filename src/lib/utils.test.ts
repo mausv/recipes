@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { likePattern, move, nextPath } from './utils'
+import { likePattern, localDate, move, nextPath } from './utils'
 
 describe('move', () => {
   it('moves an item one place up', () => {
@@ -36,6 +36,12 @@ describe('likePattern', () => {
 
   it('escapes the escape character', () => {
     expect(likePattern('a\\b')).toBe('%a\\\\b%')
+  })
+})
+
+describe('localDate', () => {
+  it('formats the local calendar date', () => {
+    expect(localDate(new Date(2028, 1, 29, 23, 30))).toBe('2028-02-29')
   })
 })
 

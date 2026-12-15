@@ -1,6 +1,12 @@
+import { timingSafeEqual } from 'node:crypto'
 import { APIError } from 'better-auth/api'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { assertValidInviteCode } from './invite-code'
+
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>()
+  return { ...actual, timingSafeEqual: vi.fn(actual.timingSafeEqual) }
+})
 
 function rejection(provided: unknown, expected: string | undefined) {
   try {
@@ -21,6 +27,16 @@ describe('assertValidInviteCode', () => {
 
   it('rejects with a 403 status', () => {
     expect(rejection('wrong', 'open-sesame')).toMatchObject({ statusCode: 403 })
+  })
+
+  it('rejects a code that only shares a prefix with the configured one', () => {
+    expect(rejection('open', 'open-sesame')).toBeInstanceOf(APIError)
+  })
+
+  it('compares the codes in constant time', () => {
+    vi.mocked(timingSafeEqual).mockClear()
+    assertValidInviteCode('open-sesame', 'open-sesame')
+    expect(timingSafeEqual).toHaveBeenCalledOnce()
   })
 
   it('rejects a missing code', () => {

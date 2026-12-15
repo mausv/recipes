@@ -127,6 +127,27 @@ async function seed() {
       updatedAt: new Date('2026-03-02T08:00:00.000Z'),
     })
     .run()
+  db.insert(schema.recipeFavorite).values({ recipeId: porridge.id, userId: ana.id }).run()
+  db.insert(schema.recipeCook)
+    .values([
+      {
+        recipeId: porridge.id,
+        userId: ana.id,
+        cookedOn: '2026-03-05',
+        rating: null,
+        note: null,
+        createdAt: new Date('2026-03-05T19:00:00.000Z'),
+      },
+      {
+        recipeId: porridge.id,
+        userId: ana.id,
+        cookedOn: '2026-03-03',
+        rating: 4,
+        note: 'More milk',
+        createdAt: new Date('2026-03-03T19:00:00.000Z'),
+      },
+    ])
+    .run()
 
   return { oats, milk, salt, porridge, toast, cover, stepImage }
 }
@@ -165,6 +186,7 @@ function recipeEntry(overrides: Partial<RecipeEntry> = {}): RecipeEntry {
     steps: [],
     comments: [],
     notes: [],
+    cooks: [],
     ...overrides,
   }
 }
@@ -216,6 +238,34 @@ function commentsOf(recipeId: string) {
     .from(schema.recipeComment)
     .where(eq(schema.recipeComment.recipeId, recipeId))
     .all()
+}
+
+function cooksOf(recipeId: string) {
+  return db
+    .select()
+    .from(schema.recipeCook)
+    .where(eq(schema.recipeCook.recipeId, recipeId))
+    .orderBy(schema.recipeCook.cookedOn)
+    .all()
+}
+
+function isFavoriteOf(recipeId: string, userId: string) {
+  return Boolean(
+    db
+      .select()
+      .from(schema.recipeFavorite)
+      .where(
+        and(eq(schema.recipeFavorite.recipeId, recipeId), eq(schema.recipeFavorite.userId, userId))
+      )
+      .get()
+  )
+}
+
+const cookEntry = {
+  cookedOn: '2026-01-10',
+  rating: 5,
+  note: 'Perfect',
+  createdAt: '2026-01-10T20:00:00.000Z',
 }
 
 function noteOf(recipeId: string, userId: string) {
@@ -323,6 +373,47 @@ describe('buildExport', () => {
     expect(exportedPorridge.notes.map((n) => n.text)).toEqual(['Less salt'])
   })
 
+  it('marks the recipes the user has favorited', async () => {
+    await seed()
+    db.insert(schema.recipe).values({ title: 'Apple pie', createdById: ana.id }).run()
+    const doc = await buildExport({ userId: ana.id, includeImages: false })
+    expect(doc.recipes.map((r) => [r.title, r.favorite])).toEqual([
+      ['Apple pie', false],
+      ['Porridge', true],
+    ])
+  })
+
+  it('leaves out other users’ favorites', async () => {
+    const { porridge } = await seed()
+    db.delete(schema.recipeFavorite).run()
+    db.insert(schema.recipeFavorite).values({ recipeId: porridge.id, userId: ben.id }).run()
+    const [exportedPorridge] = (await buildExport({ userId: ana.id, includeImages: false })).recipes
+    expect(exportedPorridge.favorite).toBe(false)
+  })
+
+  it('exports the user’s cook entries oldest first', async () => {
+    await seed()
+    const [exportedPorridge] = (await buildExport({ userId: ana.id, includeImages: false })).recipes
+    expect(exportedPorridge.cooks).toEqual([
+      {
+        cookedOn: '2026-03-03',
+        rating: 4,
+        note: 'More milk',
+        createdAt: '2026-03-03T19:00:00.000Z',
+      },
+      { cookedOn: '2026-03-05', rating: null, note: null, createdAt: '2026-03-05T19:00:00.000Z' },
+    ])
+  })
+
+  it('leaves out other users’ cook entries', async () => {
+    const { porridge } = await seed()
+    db.insert(schema.recipeCook)
+      .values({ recipeId: porridge.id, userId: ben.id, cookedOn: '2026-03-04', note: 'Ben’s' })
+      .run()
+    const [exportedPorridge] = (await buildExport({ userId: ana.id, includeImages: false })).recipes
+    expect(exportedPorridge.cooks.map((c) => c.cookedOn)).toEqual(['2026-03-03', '2026-03-05'])
+  })
+
   it('exports only the user’s own recipes sorted by title', async () => {
     await seed()
     db.insert(schema.recipe).values({ title: 'Apple pie', createdById: ana.id }).run()
@@ -370,6 +461,16 @@ describe('buildExport', () => {
 
   it('only includes images of the requested recipes', async () => {
     const { toast } = await seed()
+    const doc = await buildExport({ userId: ben.id, recipeIds: [toast.id], includeImages: true })
+    expect(doc.images).toEqual([])
+  })
+
+  it('leaves out an image that belongs to another user’s recipe', async () => {
+    const { toast, cover } = await seed()
+    db.update(schema.recipe)
+      .set({ coverImageId: cover.id })
+      .where(eq(schema.recipe.id, toast.id))
+      .run()
     const doc = await buildExport({ userId: ben.id, recipeIds: [toast.id], includeImages: true })
     expect(doc.images).toEqual([])
   })
@@ -723,6 +824,70 @@ describe('applyImport merge', () => {
     expect(noteOf(porridge.id, ana.id)?.text).toBe('Less salt')
   })
 
+  it('favorites a recipe marked as favorite for the importing user', async () => {
+    const recipe = recipeEntry({ favorite: true })
+    await applyImport(docWith({ recipes: [recipe] }), { userId: ben.id, mode: 'merge' })
+    expect(isFavoriteOf(recipe.id, ben.id)).toBe(true)
+  })
+
+  it('removes the favorite when the file says the recipe is not a favorite', async () => {
+    const { porridge } = await seed()
+    const entry = recipeEntry({ id: porridge.id, favorite: false })
+    await applyImport(docWith({ recipes: [entry] }), { userId: ana.id, mode: 'merge' })
+    expect(isFavoriteOf(porridge.id, ana.id)).toBe(false)
+  })
+
+  it('keeps the favorite and cook entries when an older file has neither', async () => {
+    const { porridge } = await seed()
+    const legacy = { ...recipeEntry({ id: porridge.id }), favorite: undefined, cooks: undefined }
+    const json = JSON.stringify({ ...docWith({}), recipes: [legacy] })
+    const result = await importExport(JSON.parse(json), { userId: ana.id, mode: 'merge' })
+    expect(result).not.toHaveProperty('error')
+    expect(isFavoriteOf(porridge.id, ana.id)).toBe(true)
+    expect(cooksOf(porridge.id)).toHaveLength(2)
+  })
+
+  it('imports a new recipe from an older file without favorite or cook entries', async () => {
+    const legacy = { ...recipeEntry(), favorite: undefined, cooks: undefined }
+    const json = JSON.stringify({ ...docWith({}), recipes: [legacy] })
+    const result = await importExport(JSON.parse(json), { userId: ana.id, mode: 'merge' })
+    expect(result).toMatchObject({ recipes: 1 })
+    expect(cooksOf(legacy.id)).toEqual([])
+    expect(isFavoriteOf(legacy.id, ana.id)).toBe(false)
+  })
+
+  it('attributes imported cook entries to the importing user', async () => {
+    const recipe = recipeEntry({ cooks: [cookEntry] })
+    await applyImport(docWith({ recipes: [recipe] }), { userId: ben.id, mode: 'merge' })
+    expect(cooksOf(recipe.id)).toMatchObject([
+      {
+        userId: ben.id,
+        cookedOn: '2026-01-10',
+        rating: 5,
+        note: 'Perfect',
+        createdAt: new Date('2026-01-10T20:00:00.000Z'),
+      },
+    ])
+  })
+
+  it('does not duplicate cook entries when the same file is imported twice', async () => {
+    const doc = docWith({ recipes: [recipeEntry({ cooks: [cookEntry] })] })
+    await applyImport(doc, { userId: ana.id, mode: 'merge' })
+    await applyImport(doc, { userId: ana.id, mode: 'merge' })
+    expect(db.select().from(schema.recipeCook).all()).toHaveLength(1)
+  })
+
+  it('keeps existing cook entries on an updated recipe', async () => {
+    const { porridge } = await seed()
+    const entry = recipeEntry({ id: porridge.id, cooks: [cookEntry] })
+    await applyImport(docWith({ recipes: [entry] }), { userId: ana.id, mode: 'merge' })
+    expect(cooksOf(porridge.id).map((c) => c.cookedOn)).toEqual([
+      '2026-01-10',
+      '2026-03-03',
+      '2026-03-05',
+    ])
+  })
+
   it('stores new images and links them to the recipe', async () => {
     const img = await webpImage()
     const recipe = recipeEntry({ coverImageId: img.id })
@@ -803,6 +968,24 @@ describe('applyImport replace', () => {
     await applyImport(docWith({}), { userId: ana.id, mode: 'replace' })
     expect(db.select().from(schema.recipeComment).all()).toEqual([])
     expect(db.select().from(schema.recipeNote).all()).toEqual([])
+  })
+
+  it('removes favorites and cook entries of the old recipes', async () => {
+    await seed()
+    await applyImport(docWith({}), { userId: ana.id, mode: 'replace' })
+    expect(db.select().from(schema.recipeFavorite).all()).toEqual([])
+    expect(db.select().from(schema.recipeCook).all()).toEqual([])
+  })
+
+  it('restores the favorite and cook entries from the file', async () => {
+    const { porridge } = await seed()
+    const doc = await buildExport({ userId: ana.id, includeImages: false })
+    await applyImport(doc, { userId: ana.id, mode: 'replace' })
+    expect(isFavoriteOf(porridge.id, ana.id)).toBe(true)
+    expect(cooksOf(porridge.id).map((c) => [c.cookedOn, c.rating, c.note])).toEqual([
+      ['2026-03-03', 4, 'More milk'],
+      ['2026-03-05', null, null],
+    ])
   })
 
   it('leaves the shopping list and the pantry alone', async () => {

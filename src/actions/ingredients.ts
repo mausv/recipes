@@ -15,17 +15,17 @@ export async function createIngredient(input: IngredientInput) {
 }
 
 export async function updateIngredient(id: string, input: IngredientInput) {
-  await requireUser()
+  const user = await requireUser()
   const parsed = ingredientSchema.safeParse(input)
   if (!parsed.success) return { error: parsed.error.issues[0].message }
-  const result = ingredients.updateIngredient(id, parsed.data)
+  const result = ingredients.updateIngredient(user.id, id, parsed.data)
   if (result.error === undefined) revalidatePath('/', 'layout')
   return result
 }
 
 export async function deleteIngredient(id: string) {
-  await requireUser()
-  const result = ingredients.deleteIngredient(id)
+  const user = await requireUser()
+  const result = ingredients.deleteIngredient(user.id, id)
   if (result.error === undefined) revalidatePath('/ingredients')
   return result
 }

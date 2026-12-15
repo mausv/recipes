@@ -43,6 +43,27 @@
       "when": 1793219340158,
       "tag": "0005_image_focus",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797314677387,
+      "tag": "0006_public_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797317074230,
+      "tag": "0007_favorites_cooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797317077495,
+      "tag": "0008_recipe_search",
+      "breakpoints": true
     }
   ]
 }

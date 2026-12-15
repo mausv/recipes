@@ -6,7 +6,7 @@ await setupTestDb()
 vi.stubEnv('INVITE_CODE', 'open-sesame')
 const { auth } = await import('@/lib/auth')
 const { createApiKey } = await import('@/lib/api-keys')
-const { revokeConnectedClient } = await import('@/lib/oauth')
+const { listConnectedClients, revokeConnectedClient } = await import('@/lib/oauth')
 const route = await import('./route')
 
 const BASE = 'http://localhost:3000'
@@ -226,6 +226,15 @@ describe('consent', () => {
     expect(connected.callback.origin + connected.callback.pathname).toBe(REDIRECT_URI)
     expect(connected.callback.searchParams.get('code')).toEqual(expect.any(String))
     expect(connected.callback.searchParams.get('state')).toBe('state-123')
+  })
+
+  it('lists the approved client with its redirect host as a connected app', () => {
+    expect(listConnectedClients(connected.user.userId)).toEqual([
+      expect.objectContaining({
+        clientId: connected.client.client_id,
+        redirectHosts: ['claude.ai'],
+      }),
+    ])
   })
 
   it('redirects to the client with access_denied on deny', async () => {
