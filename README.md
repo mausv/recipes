@@ -5,6 +5,7 @@ Self-hosted recipe app for households: recipes with nutrition, a shared ingredie
 - Recipes are personal. Share one into any of your groups to let its members see, plan and comment on it; only you can edit it. Anyone who can see a recipe can copy it into their own.
 - Groups are households. Each group has its own meal plan, shopping list and pantry. You can belong to several and switch between them; every account starts with a personal one. Admins invite people with a 7-day invite link.
 - The meal plan has breakfast, lunch, dinner and snack slots per day, weeks starting Monday. Add a whole week to the shopping list in one go, scaled to each meal's servings.
+- Import a recipe from a web page's link: the app reads its schema.org recipe data, matches each ingredient line to the library and opens it for review before anything is saved.
 - Recipe quantities use built-in units (g, kg, oz, lb; ml, l, tsp, tbsp, cup, fl oz converted via the ingredient's density) or an ingredient's custom units, which override a built-in of the same name.
 
 ## Development
@@ -54,6 +55,7 @@ Tools for the meal plan, shopping list, pantry, `list_recipes` and `list_tags` t
 - `list_recipes`, `get_recipe`: search recipes (all, mine, or shared into the group); full recipe with nutrition, comments and your note
 - `create_recipe`, `update_recipe`, `delete_recipe`: manage your recipes (lines reference library ingredients)
 - `share_recipe`, `unshare_recipe`, `list_recipe_shares`, `copy_recipe`: share your recipes into groups; copy any recipe you can see
+- `import_recipe_from_url`: read a recipe from a web page into a draft with suggested library ingredients; saves nothing
 - `search_ingredients`, `get_ingredient`: browse the ingredient library (macros per 100 g)
 - `create_ingredient`, `update_ingredient`, `delete_ingredient`: manage the library
 - `lookup_nutrition`: search Open Food Facts / USDA for per-100 g nutrition

@@ -22,6 +22,7 @@ import {
   updateEntry,
 } from '@/lib/meal-plan'
 import { getNote, saveNote } from '@/lib/notes'
+import { importDraft } from '@/lib/recipe-import'
 import { multiplyMacros } from '@/lib/nutrition'
 import { searchNutrition } from '@/lib/nutrition-sources'
 import {
@@ -63,6 +64,7 @@ import {
 } from '@/lib/validation/meal-plan'
 import { noteSchema } from '@/lib/validation/note'
 import { recipeIngredientSchema, recipeSchema, recipeStepSchema } from '@/lib/validation/recipe'
+import { importUrlSchema } from '@/lib/validation/recipe-import'
 import { addRecipeSchema, pantryItemSchema, shoppingItemSchema } from '@/lib/validation/shopping'
 
 const INSTRUCTIONS = `Recipe library with nutrition, groups, a meal plan, a shopping list and a pantry.
@@ -73,6 +75,7 @@ const INSTRUCTIONS = `Recipe library with nutrition, groups, a meal plan, a shop
 - Recipe ingredient lines reference a library ingredient by id with a quantity and a unit. Grams are resolved server-side.
 - Built-in units: weight g, kg, oz, lb; volume ml, l, tsp, tbsp, cup, fl oz (converted to grams via the ingredient's density). An ingredient's custom units (matched case-insensitively) override a built-in of the same name, e.g. "cup" = 90 g for oats.
 - To add a recipe with a new ingredient: search_ingredients first; if missing, lookup_nutrition and create_ingredient from a result, then create_recipe.
+- To import a recipe from a web page: import_recipe_from_url returns a draft without saving; create the ingredients it could not match, then create_recipe.
 - The shopping list merges lines per ingredient and subtracts the pantry.`
 
 const UNIT_DESCRIPTION =
@@ -368,6 +371,33 @@ export function createMcpServer(userId: string) {
       inputSchema: { recipeId: id },
     },
     async ({ recipeId }) => reply(await copyRecipe(recipeId, userId))
+  )
+
+  server.registerTool(
+    'import_recipe_from_url',
+    {
+      description:
+        'Read a recipe from a web page’s schema.org Recipe data. Saves nothing: returns a draft with title, description (ending with the source link), servings (null when the page gives none), tags, steps, and each ingredient line’s original text, parsed quantity, unit (a built-in unit or null) and name, with the suggested library ingredient (null when none matches). Create missing ingredients, fill in missing amounts or units, then call create_recipe.',
+      inputSchema: { url: importUrlSchema },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ url }) => {
+      const result = await importDraft(url)
+      if (result.error !== undefined) return reply(result)
+      const { title, description, servings, tags, steps, lines } = result.draft
+      return reply({
+        title,
+        description,
+        servings,
+        tags,
+        steps,
+        lines: lines.map(({ ingredient, ...line }) => ({
+          ...line,
+          ingredientId: ingredient?.id ?? null,
+          ingredientName: ingredient?.name ?? null,
+        })),
+      })
+    }
   )
 
   server.registerTool(

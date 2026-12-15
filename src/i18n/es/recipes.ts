@@ -144,4 +144,22 @@ export const recipes: typeof en = {
   previewWide: 'Panorámica',
   previewStandard: '4:3',
   done: 'Listo',
+
+  import: 'Importar',
+  importFromLink: 'Importar desde un enlace',
+  importTitle: 'Importar una receta',
+  importHint: 'Pega el enlace de una página de receta. Revisas todo antes de guardarla.',
+  importLink: 'Enlace de la receta',
+  importing: 'Importando…',
+  reviewImport: 'Revisar receta importada',
+  importReviewHint:
+    'Cada ingrediente muestra el renglón del que salió. Revisa las cantidades y corrige los renglones marcados antes de guardar.',
+  linesNeedAttention: (n) =>
+    n === 1 ? '1 renglón necesita revisión.' : `${n} renglones necesitan revisión.`,
+  originalLine: (text) => `Original: ${text}`,
+  importIssues: {
+    noMatch: 'No está en la biblioteca. Elige un ingrediente.',
+    noQuantity: 'No se encontró la cantidad. Escríbela.',
+    noUnit: 'No se encontró la unidad. Elige una.',
+  },
 }

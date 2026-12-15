@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react'
+import { Link2, Plus, Search } from 'lucide-react'
 import Form from 'next/form'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -66,6 +66,10 @@ export default async function RecipesPage({ searchParams }: PageProps<'/'>) {
           {activeTag && <input type="hidden" name="tag" value={activeTag} />}
           {scope !== 'all' && <input type="hidden" name="scope" value={scope} />}
         </Form>
+        <Link href="/recipes/import" className={buttonVariants({ variant: 'outline' })}>
+          <Link2 />
+          <span className="max-sm:sr-only">{t.recipes.import}</span>
+        </Link>
         <Link href="/recipes/new" className={buttonVariants()}>
           <Plus />
           {t.recipes.newRecipe}

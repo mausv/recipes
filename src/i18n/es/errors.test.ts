@@ -96,6 +96,11 @@ const sourceMessages = [
   'Invalid export file: Invalid input at recipes.0.title',
   'Focus must be a whole number',
   'Focus must be between 0 and 100',
+  'Enter a valid http or https link',
+  'Links to private or local addresses are not allowed',
+  'Could not load that page',
+  'That link is not a web page',
+  'No recipe found on that page',
 ]
 
 describe('Spanish errors', () => {

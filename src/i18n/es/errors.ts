@@ -103,6 +103,12 @@ export const errors: Record<string, string> = {
   'Failed to get session': 'No se pudo obtener la sesión',
   'Focus must be a whole number': 'El punto de enfoque debe ser un número entero',
   'Focus must be between 0 and 100': 'El punto de enfoque debe estar entre 0 y 100',
+  'Enter a valid http or https link': 'Ingresa un enlace http o https válido',
+  'Links to private or local addresses are not allowed':
+    'No se permiten enlaces a direcciones privadas o locales',
+  'Could not load that page': 'No se pudo cargar esa página',
+  'That link is not a web page': 'Ese enlace no es una página web',
+  'No recipe found on that page': 'No se encontró ninguna receta en esa página',
 }
 
 const zodDetail = (message: string) =>

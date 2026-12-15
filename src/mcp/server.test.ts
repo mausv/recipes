@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { eq, isNull, type SQL } from 'drizzle-orm'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { setupTestDb } from '@/test/db'
 
@@ -102,6 +102,7 @@ describe('mcp server', () => {
       'get_recipe',
       'get_shopping_list',
       'get_week_plan',
+      'import_recipe_from_url',
       'leave_group',
       'list_groups',
       'list_recipe_shares',
@@ -817,5 +818,104 @@ describe('get_recipe scaleBy', () => {
         scaleBy: { ingredientId: potatoId, quantity },
       })
     ).toEqual([{ type: 'text', text: expect.stringContaining('scaleBy') }])
+  })
+})
+
+describe('import_recipe_from_url', () => {
+  const PAGE_URL = 'http://93.184.216.34/tabbouleh'
+  const page = `<html><script type="application/ld+json">${JSON.stringify({
+    '@type': 'Recipe',
+    name: 'Quinoa tabbouleh',
+    description: 'Fresh.',
+    recipeYield: '4 servings',
+    keywords: 'Salad, Vegan',
+    recipeIngredient: ['200 g quinoa, rinsed', '1 sprig of lovage'],
+    recipeInstructions: [{ '@type': 'HowToStep', text: 'Cook the quinoa.' }],
+    image: 'http://93.184.216.34/tabbouleh.png',
+  })}</script></html>`
+  let quinoaId: string
+
+  beforeAll(async () => {
+    quinoaId = await create('create_ingredient', { ...oatsInput, name: 'Quinoa', units: [] })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function stubPage(body = page) {
+    const fetch = vi.fn(
+      async () => new Response(body, { headers: { 'content-type': 'text/html' } })
+    )
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('returns the parsed draft', async () => {
+    stubPage()
+    expect(await call('import_recipe_from_url', { url: PAGE_URL })).toEqual({
+      title: 'Quinoa tabbouleh',
+      description: `Fresh.\n\nSource: ${PAGE_URL}`,
+      servings: 4,
+      tags: ['salad', 'vegan'],
+      steps: ['Cook the quinoa.'],
+      lines: [
+        {
+          original: '200 g quinoa, rinsed',
+          quantity: 200,
+          unit: 'g',
+          name: 'quinoa',
+          ingredientId: quinoaId,
+          ingredientName: 'Quinoa',
+        },
+        {
+          original: '1 sprig of lovage',
+          quantity: 1,
+          unit: null,
+          name: 'sprig of lovage',
+          ingredientId: null,
+          ingredientName: null,
+        },
+      ],
+    })
+  })
+
+  it('saves nothing and does not download the image', async () => {
+    const fetch = stubPage()
+    const recipes = db.select().from(schema.recipe).all().length
+    const images = db.select().from(schema.image).all().length
+    await call('import_recipe_from_url', { url: PAGE_URL })
+    expect(db.select().from(schema.recipe).all()).toHaveLength(recipes)
+    expect(db.select().from(schema.image).all()).toHaveLength(images)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns a tool error for a private address', async () => {
+    const fetch = stubPage()
+    expect(await callError('import_recipe_from_url', { url: 'http://127.0.0.1:3000/' })).toEqual([
+      { type: 'text', text: 'Links to private or local addresses are not allowed' },
+    ])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('returns a tool error for a page without a recipe', async () => {
+    stubPage('<p>Nothing here</p>')
+    expect(await callError('import_recipe_from_url', { url: PAGE_URL })).toEqual([
+      { type: 'text', text: 'No recipe found on that page' },
+    ])
+  })
+
+  it('rejects a link that is not http or https', async () => {
+    expect(await callError('import_recipe_from_url', { url: 'ftp://example.com/' })).toEqual([
+      { type: 'text', text: expect.stringContaining('Enter a valid http or https link') },
+    ])
+  })
+
+  it('is marked read-only and open-world', async () => {
+    const { tools } = await client.listTools()
+    expect(tools.find((t) => t.name === 'import_recipe_from_url')?.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: true,
+    })
   })
 })

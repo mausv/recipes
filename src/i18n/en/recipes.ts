@@ -143,4 +143,21 @@ export const recipes = {
   previewWide: 'Wide',
   previewStandard: '4:3',
   done: 'Done',
+
+  import: 'Import',
+  importFromLink: 'Import from a link',
+  importTitle: 'Import a recipe',
+  importHint: 'Paste the link to a recipe page. You review everything before it is saved.',
+  importLink: 'Recipe link',
+  importing: 'Importing…',
+  reviewImport: 'Review imported recipe',
+  importReviewHint:
+    'Each ingredient shows the line it came from. Check the amounts and fix the marked lines before saving.',
+  linesNeedAttention: (n: number) => `${n} ${n === 1 ? 'line needs' : 'lines need'} attention.`,
+  originalLine: (text: string) => `Original: ${text}`,
+  importIssues: {
+    noMatch: 'No match in the library. Pick an ingredient.',
+    noQuantity: 'No amount found. Enter one.',
+    noUnit: 'No unit found. Pick one.',
+  },
 }
