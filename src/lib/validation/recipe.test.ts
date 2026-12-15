@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type RecipeInput, recipeSchema } from './recipe'
+import { RECIPE_LIMITS, type RecipeInput, recipeSchema } from './recipe'
 
 const porridge: RecipeInput = {
   title: 'Porridge',
@@ -100,5 +100,82 @@ describe('recipeSchema', () => {
 
   it('rejects a fractional focus', () => {
     expect(firstError({ ...porridge, coverFocusX: 12.5 })).toBe('Focus must be a whole number')
+  })
+
+  describe('limits', () => {
+    const step = { text: 'Stir', imageId: null }
+    const line = porridge.ingredients[0]
+
+    it('accepts every field at its limit', () => {
+      const parsed = recipeSchema.safeParse({
+        ...porridge,
+        title: 'a'.repeat(RECIPE_LIMITS.title),
+        description: 'a'.repeat(RECIPE_LIMITS.description),
+        tags: Array.from({ length: RECIPE_LIMITS.tags }, (_, i) =>
+          `${i}`.padStart(RECIPE_LIMITS.tag, 'a')
+        ),
+        ingredients: Array.from({ length: RECIPE_LIMITS.ingredients }, () => ({
+          ...line,
+          groupName: 'a'.repeat(RECIPE_LIMITS.groupName),
+        })),
+        steps: Array.from({ length: RECIPE_LIMITS.steps }, () => ({
+          ...step,
+          text: 'a'.repeat(RECIPE_LIMITS.step),
+        })),
+      })
+      expect(parsed.success).toBe(true)
+    })
+
+    it('rejects a title over 200 characters', () => {
+      expect(firstError({ ...porridge, title: 'a'.repeat(201) })).toBe(
+        'Title must be 200 characters or less'
+      )
+    })
+
+    it('measures the title after trimming', () => {
+      expect(firstError({ ...porridge, title: ` ${'a'.repeat(200)} ` })).toBeUndefined()
+    })
+
+    it('rejects a description over 10,000 characters', () => {
+      expect(firstError({ ...porridge, description: 'a'.repeat(10_001) })).toBe(
+        'Description must be 10,000 characters or less'
+      )
+    })
+
+    it('rejects a step over 5,000 characters', () => {
+      expect(firstError({ ...porridge, steps: [{ ...step, text: 'a'.repeat(5_001) }] })).toBe(
+        'Steps must be 5,000 characters or less'
+      )
+    })
+
+    it('rejects a tag over 100 characters', () => {
+      expect(firstError({ ...porridge, tags: ['a'.repeat(101)] })).toBe(
+        'Tags must be 100 characters or less'
+      )
+    })
+
+    it('rejects a group name over 100 characters', () => {
+      const ingredients = [{ ...line, groupName: 'a'.repeat(101) }]
+      expect(firstError({ ...porridge, ingredients })).toBe(
+        'Group names must be 100 characters or less'
+      )
+    })
+
+    it('rejects more than 300 ingredients', () => {
+      const ingredients = Array.from({ length: 301 }, () => line)
+      expect(firstError({ ...porridge, ingredients })).toBe(
+        'A recipe can have up to 300 ingredients'
+      )
+    })
+
+    it('rejects more than 200 steps', () => {
+      const steps = Array.from({ length: 201 }, () => step)
+      expect(firstError({ ...porridge, steps })).toBe('A recipe can have up to 200 steps')
+    })
+
+    it('rejects more than 50 tags', () => {
+      const tags = Array.from({ length: 51 }, (_, i) => `tag${i}`)
+      expect(firstError({ ...porridge, tags })).toBe('A recipe can have up to 50 tags')
+    })
   })
 })

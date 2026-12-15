@@ -112,6 +112,31 @@ describe('exportSchema', () => {
     expect(firstError({ ...doc, recipes })).toBe('Pick a valid date')
   })
 
+  it('rejects a cook dated in the future', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], cookedOn: '9999-12-31' }] }]
+    expect(firstError({ ...doc, recipes })).toBe('The date can’t be in the future')
+  })
+
+  it('rejects a cook note over 200 characters', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], note: 'a'.repeat(201) }] }]
+    expect(firstError({ ...doc, recipes })).toBe('Keep the note to 200 characters')
+  })
+
+  it('stores a blank cook note as no note', () => {
+    const recipes = [{ ...recipe, cooks: [{ ...recipe.cooks[0], note: ' ' }] }]
+    expect(exportSchema.parse({ ...doc, recipes }).recipes[0].cooks[0].note).toBeNull()
+  })
+
+  it('rejects a recipe title over the recipe limit', () => {
+    const recipes = [{ ...recipe, title: 'a'.repeat(201) }]
+    expect(firstError({ ...doc, recipes })).toBe('Title must be 200 characters or less')
+  })
+
+  it('rejects a step over the recipe limit', () => {
+    const recipes = [{ ...recipe, steps: [{ ...recipe.steps[0], text: 'a'.repeat(5_001) }] }]
+    expect(firstError({ ...doc, recipes })).toBe('Steps must be 5,000 characters or less')
+  })
+
   it('rejects a focus point outside 0 to 100', () => {
     const recipes = [{ ...recipe, coverFocusY: 120 }]
     expect(firstError({ ...doc, recipes })).toBe('Focus must be between 0 and 100')

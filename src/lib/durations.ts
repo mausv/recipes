@@ -31,7 +31,7 @@ function part(unit: string, articleWords?: string) {
 const hour = `${part(units.hour, '(?:hour|hora)')}${andAHalf}?`
 const minute = part(units.minute, '(?:minute|minuto)')
 const second = part(units.second)
-const separator = String.raw`\s*,?\s*(?:(?:and|y)\s+)?`
+const separator = String.raw`\s*(?:,\s*)?(?:(?:and|y)\s+)?`
 const halfHour = String.raw`half\s+(?:an?\s+)?hour|media\s+hora`
 const hourAndAHalf = String.raw`hora\s+y\s+media`
 

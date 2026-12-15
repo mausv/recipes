@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { extractRecipe, NO_RECIPE } from './json-ld'
+import { RECIPE_LIMITS } from '../validation/recipe'
+import { extractRecipe, MAX_DESCRIPTION, MAX_INGREDIENT_LINE, NO_RECIPE } from './json-ld'
+import { MAX_PAGE_BYTES } from './safe-fetch'
 
 const PAGE_URL = 'https://example.com/recipes/pancakes'
 
@@ -102,6 +104,34 @@ describe('extractRecipe', () => {
       const json = `//<![CDATA[\n${JSON.stringify({ '@type': 'Recipe', name: 'Salsa' })}\n//]]>`
       expect(extract(page(script(json))).title).toBe('Salsa')
     })
+
+    it('tolerates a CDATA wrapper without comment slashes', () => {
+      const json = ` <![CDATA[${JSON.stringify({ '@type': 'Recipe', name: 'Guacamole' })}]]> `
+      expect(extract(page(script(json))).title).toBe('Guacamole')
+    })
+
+    it('tolerates an HTML comment wrapper', () => {
+      const json = `<!--${JSON.stringify({ '@type': 'Recipe', name: 'Sopes' })}-->`
+      expect(extract(page(script(json))).title).toBe('Sopes')
+    })
+
+    it('reads a script tag written in upper case', () => {
+      const json = JSON.stringify({ '@type': 'Recipe', name: 'Elote' })
+      expect(extract(page(`<SCRIPT TYPE="application/ld+json">${json}</SCRIPT >`)).title).toBe(
+        'Elote'
+      )
+    })
+
+    it('reads a recipe block that follows other scripts', () => {
+      const html = page('<script>var a = "<b>"</script>', recipeBlock({ name: 'Tamales' }))
+      expect(extract(html).title).toBe('Tamales')
+    })
+
+    it('ignores tags that only start with "script"', () => {
+      const json = JSON.stringify({ '@type': 'Recipe', name: 'Hidden' })
+      const html = page(`<scripts type="application/ld+json">${json}</scripts>`)
+      expect(extractRecipe(html, PAGE_URL)).toEqual({ error: NO_RECIPE })
+    })
   })
 
   describe('text fields', () => {
@@ -134,6 +164,21 @@ describe('extractRecipe', () => {
 
     it('returns a null description when there is none', () => {
       expect(extract(page(recipeBlock({ description: '  ' }))).description).toBeNull()
+    })
+
+    it('keeps a stray < that does not open a tag', () => {
+      expect(extract(page(recipeBlock({ name: 'Rice < 1 cup <b>bowl</b>' }))).title).toBe(
+        'Rice < 1 cup bowl'
+      )
+    })
+
+    it('cuts the title to 200 characters', () => {
+      expect(extract(page(recipeBlock({ name: 'a'.repeat(300) }))).title).toBe('a'.repeat(200))
+    })
+
+    it('cuts the description to 5,000 characters', () => {
+      const { description } = extract(page(recipeBlock({ description: 'a'.repeat(6_000) })))
+      expect(description).toBe('a'.repeat(MAX_DESCRIPTION))
     })
   })
 
@@ -184,6 +229,19 @@ describe('extractRecipe', () => {
 
     it('returns no lines when the recipe lists none', () => {
       expect(extract(page(recipeBlock())).ingredients).toEqual([])
+    })
+
+    it('cuts each line to 500 characters', () => {
+      const recipeIngredient = ['a'.repeat(600)]
+      expect(extract(page(recipeBlock({ recipeIngredient }))).ingredients).toEqual([
+        'a'.repeat(MAX_INGREDIENT_LINE),
+      ])
+    })
+
+    it('keeps at most 300 lines', () => {
+      const recipeIngredient = Array.from({ length: 400 }, (_, i) => `${i + 1} eggs`)
+      const { ingredients } = extract(page(recipeBlock({ recipeIngredient })))
+      expect(ingredients).toEqual(recipeIngredient.slice(0, RECIPE_LIMITS.ingredients))
     })
   })
 
@@ -267,6 +325,15 @@ describe('extractRecipe', () => {
     it('returns no steps when there are none', () => {
       expect(stepsOf(undefined)).toEqual([])
     })
+
+    it('cuts each step to 5,000 characters', () => {
+      expect(stepsOf(['a'.repeat(6_000)])).toEqual(['a'.repeat(RECIPE_LIMITS.step)])
+    })
+
+    it('keeps at most 200 steps', () => {
+      const instructions = Array.from({ length: 300 }, (_, i) => `Step ${i + 1}.`)
+      expect(stepsOf(instructions)).toEqual(instructions.slice(0, RECIPE_LIMITS.steps))
+    })
   })
 
   describe('tags', () => {
@@ -304,6 +371,15 @@ describe('extractRecipe', () => {
 
     it('returns no tags when there are none', () => {
       expect(tagsOf({})).toEqual([])
+    })
+
+    it('cuts each tag to 100 characters', () => {
+      expect(tagsOf({ keywords: 'a'.repeat(150) })).toEqual(['a'.repeat(RECIPE_LIMITS.tag)])
+    })
+
+    it('keeps at most 50 tags', () => {
+      const keywords = Array.from({ length: 80 }, (_, i) => `tag${i}`)
+      expect(tagsOf({ keywords })).toEqual(keywords.slice(0, RECIPE_LIMITS.tags))
     })
   })
 
@@ -355,6 +431,84 @@ describe('extractRecipe', () => {
 
     it('returns null when there is no image', () => {
       expect(imageOf(undefined)).toBeNull()
+    })
+  })
+
+  describe('deeply nested JSON-LD', () => {
+    const depth = 100_000
+    const nested = '['.repeat(depth) + ']'.repeat(depth)
+
+    it('reports no recipe for nested arrays', () => {
+      expect(extractRecipe(page(script(nested)), PAGE_URL)).toEqual({ error: NO_RECIPE })
+    })
+
+    it('reports no recipe for nested objects', () => {
+      const json = '{"a":'.repeat(depth) + '1' + '}'.repeat(depth)
+      expect(extractRecipe(page(script(json)), PAGE_URL)).toEqual({ error: NO_RECIPE })
+    })
+
+    it('returns no steps for nested instructions', () => {
+      const instructions = '{"itemListElement":'.repeat(depth) + '"Stir."' + '}'.repeat(depth)
+      const json = `{"@type":"Recipe","name":"Deep","recipeInstructions":${instructions}}`
+      expect(extract(page(script(json))).steps).toEqual([])
+    })
+
+    it('returns null servings for a nested yield', () => {
+      const json = `{"@type":"Recipe","name":"Deep","recipeYield":${nested}}`
+      expect(extract(page(script(json))).servings).toBeNull()
+    })
+
+    it('returns no image for a nested image', () => {
+      const json = `{"@type":"Recipe","name":"Deep","image":${nested}}`
+      expect(extract(page(script(json))).imageUrl).toBeNull()
+    })
+
+    it('still finds a recipe nested a few levels down', () => {
+      const json = JSON.stringify({ a: [{ b: [{ c: { '@type': 'Recipe', name: 'Mole' } }] }] })
+      expect(extract(page(script(json))).title).toBe('Mole')
+    })
+  })
+
+  describe('hostile pages of the maximum size', () => {
+    function fill(unit: string, size = MAX_PAGE_BYTES - 200) {
+      return unit.repeat(Math.floor(size / unit.length))
+    }
+
+    function timed(html: string) {
+      const start = performance.now()
+      const result = extractRecipe(html, PAGE_URL)
+      return { result, ms: performance.now() - start }
+    }
+
+    it.each([
+      ['unclosed script tags', fill('<script>')],
+      ['script tags without a closing bracket', fill('<script ')],
+      ['a script that never closes', `<script type="application/ld+json">${fill('x')}`],
+      ['a block padded with whitespace', script(`{"name":"x"${fill(' ')}`)],
+      ['a block that starts with slashes and whitespace', script(`//${fill(' ')}{}`)],
+      ['whitespace inside the script tag', `<script type${fill(' ')}>{}</script>`],
+    ])('reports no recipe quickly for %s', (_label, html) => {
+      const { result, ms } = timed(html)
+      expect(result).toEqual({ error: NO_RECIPE })
+      expect(ms).toBeLessThan(1000)
+    })
+
+    it.each([
+      ['unclosed angle brackets in the steps', { recipeInstructions: fill('<') }],
+      ['unclosed angle brackets in the title', { name: fill('<') }],
+      ['unclosed line breaks in the steps', { recipeInstructions: fill('<br ') }],
+      ['an unterminated entity in the title', { name: `&${fill('a')}` }],
+      ['a long run of comma-separated keywords', { keywords: fill('a,') }],
+    ])('reads the recipe quickly despite %s', (_label, fields) => {
+      const { result, ms } = timed(recipeBlock({ name: 'x', ...fields }))
+      expect(result.error).toBeUndefined()
+      expect(ms).toBeLessThan(1000)
+    })
+
+    it('reads a recipe quickly when its block ends in a long whitespace run', () => {
+      const { result, ms } = timed(script(`{"@type":"Recipe","name":"Pozole"${fill(' ')}}`))
+      expect(result.recipe?.title).toBe('Pozole')
+      expect(ms).toBeLessThan(1000)
     })
   })
 })

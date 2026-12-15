@@ -175,4 +175,21 @@ describe('splitDurations', () => {
   it('does not start a duration in the middle of a word or number', () => {
     expect(durations('Use model B2 hours ago')).toEqual([])
   })
+
+  describe('long whitespace runs', () => {
+    const spaces = ' '.repeat(64_000)
+
+    it.each([
+      ['after an hour', `1 hour${spaces}x`, 1],
+      ['after a minute', `5 min${spaces}x`, 1],
+      ['around a comma', `1 hour${spaces},${spaces}x`, 1],
+      ['after "and"', `1 hour and${spaces}x`, 1],
+      ['after a number', `1${spaces}x`, 0],
+      ['after "half"', `half${spaces}x`, 0],
+    ])('splits text with spaces %s quickly', (_label, text, found) => {
+      const start = performance.now()
+      expect(durations(text)).toHaveLength(found)
+      expect(performance.now() - start).toBeLessThan(1000)
+    })
+  })
 })

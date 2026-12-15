@@ -129,7 +129,7 @@ function cleanName(text: string) {
   return text
     .replace(/^(of|de|del)\s+/i, '')
     .split(',')[0]
-    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\([^()]*\)/g, ' ')
     .replace(/\b(to taste|al gusto)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()

@@ -24,6 +24,9 @@ describe('isPublicAddress', () => {
     '2606:4700:4700::1111',
     '2a00:1450:4001:81a::200e',
     '::ffff:93.184.216.34',
+    '198.17.255.255',
+    '198.20.0.1',
+    '192.0.1.1',
   ])('allows the public address %s', (address) => {
     expect(isPublicAddress(address)).toBe(true)
   })
@@ -58,6 +61,20 @@ describe('isPublicAddress', () => {
     ['IPv4-mapped link-local in hex', '::ffff:a9fe:a9fe'],
     ['IPv4-mapped loopback, expanded', '0:0:0:0:0:ffff:7f00:1'],
     ['IPv4-mapped CGNAT', '::ffff:100.64.0.1'],
+    ['IPv4-compatible loopback', '::7f00:1'],
+    ['IPv4-compatible loopback, dotted', '::127.0.0.1'],
+    ['NAT64 loopback', '64:ff9b::7f00:1'],
+    ['NAT64 link-local', '64:ff9b::a9fe:a9fe'],
+    ['local-use NAT64', '64:ff9b:1::a00:1'],
+    ['SIIT translated loopback', '::ffff:0:7f00:1'],
+    ['6to4 loopback', '2002:7f00:1::'],
+    ['6to4 private', '2002:c0a8:101::1'],
+    ['IPv6 site-local', 'fec0::1'],
+    ['IPv6 site-local range end', 'feff::1'],
+    ['IPv6 discard-only', '100::1'],
+    ['benchmarking start', '198.18.0.1'],
+    ['benchmarking end', '198.19.255.255'],
+    ['IETF protocol assignments', '192.0.0.1'],
   ])('blocks %s (%s)', (_label, address) => {
     expect(isPublicAddress(address)).toBe(false)
   })
@@ -144,6 +161,32 @@ describe('fetchPage', () => {
     expect(await fetchPage(url, deps)).toEqual({ error: BLOCKED_ADDRESS })
     expect(deps.lookup).not.toHaveBeenCalled()
     expect(deps.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'http://example.com:8080/',
+    'https://example.com:8443/',
+    'http://example.com:443/',
+    'https://example.com:80/',
+    'http://93.184.216.34:22/',
+  ])('blocks the non-default port in %s', async (url) => {
+    const deps = setup({ [url]: () => html('ok') })
+    expect(await fetchPage(url, deps)).toEqual({ error: BLOCKED_ADDRESS })
+    expect(deps.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['http://example.com:80/', 'http://example.com/'],
+    ['https://example.com:443/', 'https://example.com/'],
+  ])('allows the default port in %s', async (url, fetched) => {
+    const deps = setup({ [fetched]: () => html('ok') })
+    expect(await fetchPage(url, deps)).toEqual({ html: 'ok', url: fetched })
+  })
+
+  it('blocks a redirect to a non-default port', async () => {
+    const deps = setup({ 'https://example.com/': () => redirect('http://example.com:8080/') })
+    expect(await fetchPage('https://example.com/', deps)).toEqual({ error: BLOCKED_ADDRESS })
+    expect(deps.fetch).toHaveBeenCalledTimes(1)
   })
 
   it('fetches a literal public address without a DNS lookup', async () => {

@@ -166,6 +166,28 @@ describe('parseIngredientLine', () => {
     it('returns an empty name for a line with only an amount and unit', () => {
       expect(parsed('2 cups').name).toBe('')
     })
+
+    it('keeps a parenthesis that is never closed', () => {
+      expect(parsed('1 cup milk (whole').name).toBe('milk (whole')
+    })
+  })
+
+  describe('hostile lines', () => {
+    const size = 50_000
+
+    it.each([
+      ['unclosed parentheses', '('.repeat(size)],
+      ['an amount and unclosed parentheses', `1 ${'('.repeat(size)}`],
+      ['a long run of digits', `${'1'.repeat(size)}x`],
+      ['repeated numbers', `${'1 '.repeat(size / 2)}x`],
+      ['whitespace around a dash', `1${' '.repeat(size)}-${' '.repeat(size)}x`],
+      ['whitespace inside a parenthetical', `1 (${' '.repeat(size)}`],
+      ['repeated bullets', `${'-'.repeat(size)} egg`],
+    ])('parses %s quickly', (_label, line) => {
+      const start = performance.now()
+      parseIngredientLine(line)
+      expect(performance.now() - start).toBeLessThan(1000)
+    })
   })
 
   describe('leading parentheticals', () => {

@@ -5,6 +5,16 @@ export const errors: Record<string, string> = {
   'Quantity must be > 0': 'La cantidad debe ser mayor que 0',
   'Steps cannot be empty': 'Los pasos no pueden estar vacíos',
   'Title is required': 'El título es obligatorio',
+  'Title must be 200 characters or less': 'El título debe tener 200 caracteres o menos',
+  'Description must be 10,000 characters or less':
+    'La descripción debe tener 10,000 caracteres o menos',
+  'Steps must be 5,000 characters or less': 'Cada paso debe tener 5,000 caracteres o menos',
+  'Tags must be 100 characters or less': 'Cada etiqueta debe tener 100 caracteres o menos',
+  'Group names must be 100 characters or less':
+    'El nombre de cada grupo debe tener 100 caracteres o menos',
+  'A recipe can have up to 300 ingredients': 'Una receta puede tener hasta 300 ingredientes',
+  'A recipe can have up to 200 steps': 'Una receta puede tener hasta 200 pasos',
+  'A recipe can have up to 50 tags': 'Una receta puede tener hasta 50 etiquetas',
   'Servings must be a whole number': 'Las porciones deben ser un número entero',
   'Servings must be at least 1': 'Debe haber al menos 1 porción',
   'Servings must be a number': 'Las porciones deben ser un número',
