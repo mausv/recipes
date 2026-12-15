@@ -13,4 +13,6 @@ export const common: typeof en = {
   copy: (label) => `Copiar ${label}`,
   copied: () => 'Copiado al portapapeles',
   revoke: (name) => `Revocar ${name}`,
+  notFound: 'Esta página no está disponible',
+  notFoundHint: 'Puede que el enlace se haya revocado o que la dirección esté mal escrita.',
 }

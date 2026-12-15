@@ -22,6 +22,7 @@ import {
   updateEntry,
 } from '@/lib/meal-plan'
 import { getNote, saveNote } from '@/lib/notes'
+import { createPublicLink, getPublicToken, publicUrl, revokePublicLink } from '@/lib/public-links'
 import { importDraft } from '@/lib/recipe-import'
 import { multiplyMacros } from '@/lib/nutrition'
 import { searchNutrition } from '@/lib/nutrition-sources'
@@ -68,7 +69,7 @@ import { importUrlSchema } from '@/lib/validation/recipe-import'
 import { addRecipeSchema, pantryItemSchema, shoppingItemSchema } from '@/lib/validation/shopping'
 
 const INSTRUCTIONS = `Recipe library with nutrition, groups, a meal plan, a shopping list and a pantry.
-- Recipes are personal: you see your own recipes and those shared into your groups, and can only change your own. share_recipe shares one of yours into a group; copy_recipe makes your own editable copy of any recipe you can see.
+- Recipes are personal: you see your own recipes and those shared into your groups, and can only change your own. share_recipe shares one of yours into a group; copy_recipe makes your own editable copy of any recipe you can see; create_public_link makes a read-only link to one of yours that anyone can open without an account.
 - Groups (households) own the meal plan, shopping list and pantry. A user can be in several groups. Group-scoped tools take an optional groupId: it can be omitted when the user has one group; with several, call list_groups first and ask which one to use.
 - Meal plan dates are YYYY-MM-DD; weeks start on Monday. Slots: breakfast, lunch, dinner, snack. An entry is a recipe (with optional servings, default the recipe's) or a free-text note.
 - Ingredients live in a shared library. Nutrition (kcal, protein, carbs, fat, fiber) is per 100 g. Density is g/ml (default 1). Ingredients can have custom units (e.g. "piece" = 50 g).
@@ -226,7 +227,7 @@ export function createMcpServer(userId: string) {
     'get_recipe',
     {
       description:
-        'Get a recipe with ingredient lines, steps, nutrition (total, per serving, per 100 g, per ingredient), comments and your private note. Pass scaleBy to scale the whole recipe to an amount of one ingredient (e.g. "I have 1000 g of potato"): quantities, grams, cooked weight and nutrition are scaled from the first line using that ingredient, and servings becomes the matching, possibly fractional, number.',
+        'Get a recipe with ingredient lines, steps, nutrition (total, per serving, per 100 g, per ingredient), comments, your private note and, for your own recipes, its public link (publicUrl, or null). Pass scaleBy to scale the whole recipe to an amount of one ingredient (e.g. "I have 1000 g of potato"): quantities, grams, cooked weight and nutrition are scaled from the first line using that ingredient, and servings becomes the matching, possibly fractional, number.',
       inputSchema: {
         id,
         scaleBy: z
@@ -251,6 +252,7 @@ export function createMcpServer(userId: string) {
         scaleBy && anchor
           ? scaleToAmount(recipe.servings, anchor.quantity, scaleBy.quantity)
           : { factor: 1, servings: recipe.servings }
+      const token = getPublicToken(id, userId)
       return reply({
         id: recipe.id,
         title: recipe.title,
@@ -287,6 +289,7 @@ export function createMcpServer(userId: string) {
           createdAt: c.createdAt.toISOString(),
         })),
         note: getNote(userId, id)?.text ?? null,
+        publicUrl: token && publicUrl(token),
       })
     }
   )
@@ -361,6 +364,29 @@ export function createMcpServer(userId: string) {
       const error = ownerError(userId, recipeId)
       return reply(error ? { error } : { groups: listRecipeShares(recipeId) })
     }
+  )
+
+  server.registerTool(
+    'create_public_link',
+    {
+      description:
+        'Create a public link to one of your recipes, or return the existing one. Anyone with the link can view the recipe without signing in; comments and notes stay private.',
+      inputSchema: { recipeId: id },
+    },
+    ({ recipeId }) => {
+      const result = createPublicLink(recipeId, userId)
+      return reply(result.error !== undefined ? result : { url: publicUrl(result.token) })
+    }
+  )
+
+  server.registerTool(
+    'revoke_public_link',
+    {
+      description: 'Revoke the public link to one of your recipes. A new link gets a new address.',
+      inputSchema: { recipeId: id },
+      annotations: destructive,
+    },
+    ({ recipeId }) => reply(revokePublicLink(recipeId, userId))
   )
 
   server.registerTool(

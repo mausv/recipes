@@ -48,6 +48,14 @@ export const recipes = {
   duplicated: 'Recipe duplicated',
   share: 'Share',
   shareHint: 'Members of these groups can see and cook from this recipe.',
+  publicLink: 'Public link',
+  publicLinkHint: 'Anyone with the link can view this recipe without signing in.',
+  createPublicLink: 'Create public link',
+  revokePublicLink: 'Revoke link',
+  revokePublicLinkTitle: 'Revoke the public link?',
+  revokePublicLinkDescription:
+    'The link stops working right away. A new link would get a different address.',
+  revoking: 'Revoking…',
 
   servingsMode: 'Servings mode',
   scale: 'Scale ingredients',

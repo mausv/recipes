@@ -50,6 +50,14 @@ export const recipes: typeof en = {
   duplicated: 'Receta duplicada',
   share: 'Compartir',
   shareHint: 'Los miembros de estos grupos pueden ver y cocinar esta receta.',
+  publicLink: 'Enlace público',
+  publicLinkHint: 'Cualquiera con el enlace puede ver esta receta sin iniciar sesión.',
+  createPublicLink: 'Crear enlace público',
+  revokePublicLink: 'Revocar enlace',
+  revokePublicLinkTitle: '¿Revocar el enlace público?',
+  revokePublicLinkDescription:
+    'El enlace deja de funcionar de inmediato. Un nuevo enlace tendría otra dirección.',
+  revoking: 'Revocando…',
 
   servingsMode: 'Modo de porciones',
   scale: 'Escalar ingredientes',

@@ -94,6 +94,7 @@ describe('mcp server', () => {
       'create_group',
       'create_ingredient',
       'create_invite_link',
+      'create_public_link',
       'create_recipe',
       'delete_ingredient',
       'delete_recipe',
@@ -114,6 +115,7 @@ describe('mcp server', () => {
       'remove_meal',
       'remove_pantry_item',
       'remove_shopping_items',
+      'revoke_public_link',
       'save_note',
       'search_ingredients',
       'set_pantry_item',
@@ -608,6 +610,63 @@ describe('mcp group scoping', () => {
         expect.objectContaining({ id: source.id, isMine: false }),
       ])
     )
+  })
+
+  it('creates a public link under BETTER_AUTH_URL', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    const { url } = await asCook.call('create_public_link', { recipeId })
+    expect(url).toMatch(/^http:\/\/localhost:3000\/s\/[\w-]{32,}$/)
+  })
+
+  it('returns the same public link when one exists', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    const first = await asCook.call('create_public_link', { recipeId })
+    expect(await asCook.call('create_public_link', { recipeId })).toEqual(first)
+  })
+
+  it('refuses a public link to a recipe shared with you', async () => {
+    const recipeId = insertRecipe(friend.id).id
+    shareInto(recipeId, cabin.id, friend.id)
+    expect(await asCook.callError('create_public_link', { recipeId })).toEqual([
+      { type: 'text', text: 'Only the owner can delete or share this recipe' },
+    ])
+  })
+
+  it('shows the public link in get_recipe for the owner', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    const { url } = await asCook.call('create_public_link', { recipeId })
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: url })
+  })
+
+  it('shows no public link in get_recipe before one is created', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: null })
+  })
+
+  it('hides the public link from group members in get_recipe', async () => {
+    const recipeId = insertRecipe(friend.id).id
+    shareInto(recipeId, cabin.id, friend.id)
+    await (await connect(friend.id)).call('create_public_link', { recipeId })
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: null })
+  })
+
+  it('revokes a public link', async () => {
+    const recipeId = insertRecipe(cook.id).id
+    await asCook.call('create_public_link', { recipeId })
+    expect(await asCook.call('revoke_public_link', { recipeId })).toEqual({})
+    expect(await asCook.call('get_recipe', { id: recipeId })).toMatchObject({ publicUrl: null })
+  })
+
+  it('refuses to revoke the public link of a recipe shared with you', async () => {
+    const recipeId = insertRecipe(friend.id).id
+    shareInto(recipeId, cabin.id, friend.id)
+    const { url } = await (await connect(friend.id)).call('create_public_link', { recipeId })
+    expect(await asCook.callError('revoke_public_link', { recipeId })).toEqual([
+      { type: 'text', text: 'Only the owner can delete or share this recipe' },
+    ])
+    expect(await (await connect(friend.id)).call('get_recipe', { id: recipeId })).toMatchObject({
+      publicUrl: url,
+    })
   })
 
   it('creates a group with the caller as admin', async () => {

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { deleteOrphanImages, saveImage } from '@/lib/images'
+import * as publicLinks from '@/lib/public-links'
 import * as recipes from '@/lib/recipes'
 import { requireUser } from '@/lib/session'
 import { type RecipeInput, recipeSchema } from '@/lib/validation/recipe'
@@ -83,5 +84,20 @@ export async function unshareRecipe(recipeId: string, groupId: string) {
     revalidatePath('/')
     revalidatePath(`/recipes/${recipeId}`)
   }
+  return result
+}
+
+export async function createPublicLink(recipeId: string) {
+  const user = await requireUser()
+  const result = publicLinks.createPublicLink(recipeId, user.id)
+  if (result.error !== undefined) return { error: result.error }
+  revalidatePath(`/recipes/${recipeId}`)
+  return { url: publicLinks.publicUrl(result.token) }
+}
+
+export async function revokePublicLink(recipeId: string) {
+  const user = await requireUser()
+  const result = publicLinks.revokePublicLink(recipeId, user.id)
+  if (result.error === undefined) revalidatePath(`/recipes/${recipeId}`)
   return result
 }

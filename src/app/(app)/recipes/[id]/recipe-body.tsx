@@ -52,7 +52,7 @@ export function RecipeBody({
   lines: Line[]
   nutrition: { total: Macros; per100g: Macros }
   steps: React.ReactNode
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   const t = useT()
   const locale = useLocale()

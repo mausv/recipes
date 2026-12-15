@@ -11,4 +11,6 @@ export const common = {
   copy: (label: string) => `Copy ${label}`,
   copied: (label: string) => `${label} copied`,
   revoke: (name: string) => `Revoke ${name}`,
+  notFound: 'This page is not available',
+  notFoundHint: 'The link may have been revoked, or the address is mistyped.',
 }

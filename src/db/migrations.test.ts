@@ -131,3 +131,19 @@ describe('0005_image_focus', () => {
     sqlite.close()
   })
 })
+
+describe('0006_public_link', () => {
+  it('keeps existing recipes and starts without public links', () => {
+    const file = path.join(dir, 'public-link.db')
+    const before = openDatabase(file, migrationsUpTo('0005_image_focus'))
+    before.exec(`
+      insert into user (id, name, email) values ('u1', 'Ana', 'ana@example.com');
+      insert into recipe (id, title, created_by_id) values ('r1', 'Toast', 'u1');
+    `)
+    before.close()
+    const sqlite = openDatabase(file, migrationsFolder)
+    expect(all(sqlite, 'select id, title from recipe')).toEqual([{ id: 'r1', title: 'Toast' }])
+    expect(all(sqlite, 'select * from recipe_public_link')).toEqual([])
+    sqlite.close()
+  })
+})

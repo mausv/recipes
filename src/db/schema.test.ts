@@ -58,6 +58,7 @@ describe('migrations', () => {
     'group_invite',
     'recipe_share',
     'meal_plan_entry',
+    'recipe_public_link',
   ])('creates the %s table', (table) => {
     expect(tableNames()).toContain(table)
   })
@@ -111,6 +112,65 @@ describe('schema constraints', () => {
     db.insert(schema.recipeStep).values({ recipeId: recipe.id, text: 'Boil', position: 0 }).run()
     db.delete(schema.recipe).where(eq(schema.recipe.id, recipe.id)).run()
     expect(db.select().from(schema.recipeStep).all()).toEqual([])
+  })
+
+  it('allows only one public link per recipe', () => {
+    const userId = insertUser().id
+    const recipe = db
+      .insert(schema.recipe)
+      .values({ title: 'Stew', createdById: userId })
+      .returning()
+      .get()
+    db.insert(schema.recipePublicLink)
+      .values({ recipeId: recipe.id, token: 'a', createdById: userId })
+      .run()
+    expect(() =>
+      db
+        .insert(schema.recipePublicLink)
+        .values({ recipeId: recipe.id, token: 'b', createdById: userId })
+        .run()
+    ).toThrow(/UNIQUE/)
+  })
+
+  it('rejects a duplicate public link token', () => {
+    const userId = insertUser().id
+    const [first, second] = db
+      .insert(schema.recipe)
+      .values([
+        { title: 'Stew', createdById: userId },
+        { title: 'Soup', createdById: userId },
+      ])
+      .returning()
+      .all()
+    db.insert(schema.recipePublicLink)
+      .values({ recipeId: first.id, token: 'same', createdById: userId })
+      .run()
+    expect(() =>
+      db
+        .insert(schema.recipePublicLink)
+        .values({ recipeId: second.id, token: 'same', createdById: userId })
+        .run()
+    ).toThrow(/UNIQUE/)
+  })
+
+  it('cascades recipe deletion to its public link', () => {
+    const userId = insertUser().id
+    const recipe = db
+      .insert(schema.recipe)
+      .values({ title: 'Curry', createdById: userId })
+      .returning()
+      .get()
+    db.insert(schema.recipePublicLink)
+      .values({ recipeId: recipe.id, token: 'curry', createdById: userId })
+      .run()
+    db.delete(schema.recipe).where(eq(schema.recipe.id, recipe.id)).run()
+    expect(
+      db
+        .select()
+        .from(schema.recipePublicLink)
+        .where(eq(schema.recipePublicLink.recipeId, recipe.id))
+        .all()
+    ).toEqual([])
   })
 
   it('prevents deleting an ingredient used by a recipe', () => {

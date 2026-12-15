@@ -1,5 +1,4 @@
 import { Download, Pencil } from 'lucide-react'
-import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { deleteRecipe } from '@/actions/recipes'
@@ -10,6 +9,7 @@ import { listComments } from '@/lib/comments'
 import { listGroups } from '@/lib/groups'
 import { getLocale, getT } from '@/lib/i18n-server'
 import { getNote } from '@/lib/notes'
+import { getPublicToken, publicUrl } from '@/lib/public-links'
 import { getRecipeWithNutrition, listRecipeShares } from '@/lib/recipes'
 import { requireUser } from '@/lib/session'
 import { AddToShoppingListButton } from './add-to-shopping-list'
@@ -18,8 +18,7 @@ import { CopyButton } from './copy-button'
 import { DeleteCommentButton } from './delete-comment-button'
 import { NoteForm } from './note-form'
 import { PdfButton } from './pdf-button'
-import { RecipeBody } from './recipe-body'
-import { ServingsProvider } from './servings-context'
+import { RecipeView } from './recipe-view'
 import { ShareButton } from './share-button'
 
 export default async function RecipePage({ params }: PageProps<'/recipes/[id]'>) {
@@ -36,148 +35,80 @@ export default async function RecipePage({ params }: PageProps<'/recipes/[id]'>)
   const shareGroups = isOwner
     ? listGroups(user.id).map((g) => ({ id: g.id, name: g.name, shared: sharedIds.has(g.id) }))
     : []
+  const token = isOwner ? getPublicToken(id, user.id) : null
 
   return (
-    <ServingsProvider baseServings={recipe.servings}>
-      <article>
-        {recipe.coverImage && (
-          <Image
-            src={`/api/images/${recipe.coverImage.id}`}
-            alt=""
-            width={recipe.coverImage.width}
-            height={recipe.coverImage.height}
-            unoptimized
-            preload
-            className="-mx-4 -mt-6 aspect-4/3 w-[calc(100%+2rem)] max-w-none bg-secondary object-cover md:mx-0 md:mt-0 md:aspect-auto md:max-h-[480px] md:w-full md:rounded-lg"
-            style={{ objectPosition: `${recipe.coverFocusX}% ${recipe.coverFocusY}%` }}
-          />
-        )}
-
-        <header className="mt-6 grid gap-y-3 md:mt-10">
-          <h1 className="text-[40px] leading-[1.05] tracking-[-0.02em] text-balance md:text-[56px]">
-            {recipe.title}
-          </h1>
-          {recipe.description && (
-            <p className="max-w-[60ch] text-[17px] whitespace-pre-line text-muted-foreground">
-              {recipe.description}
-            </p>
+    <RecipeView
+      recipe={recipe}
+      imageSrc={(imageId) => `/api/images/${imageId}`}
+      linkTags
+      actions={
+        <>
+          <AddToShoppingListButton recipeId={id} />
+          {isOwner && (
+            <ShareButton recipeId={id} groups={shareGroups} publicUrl={token && publicUrl(token)} />
           )}
-          <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-            <span className="mr-1">{t.recipes.by(recipe.createdBy.name)}</span>
-            {recipe.tags.map((tag) => (
-              <Link
-                key={tag}
-                href={`/?tag=${encodeURIComponent(tag)}`}
-                className="relative rounded-full bg-secondary px-2.5 py-1.5 leading-none text-secondary-foreground after:absolute after:-inset-y-2.5 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)]"
+          <PdfButton recipeId={id} />
+          <Link href={`/recipes/${id}/edit`} className={buttonVariants({ variant: 'ghost' })}>
+            <Pencil />
+            {t.common.edit}
+          </Link>
+          <CopyButton recipeId={id} isOwner={isOwner} />
+          {isOwner && (
+            <>
+              <a
+                href={`/api/export?recipe=${id}&images=1`}
+                className={buttonVariants({ variant: 'ghost' })}
               >
-                {tag}
-              </Link>
+                <Download />
+                {t.recipes.export}
+              </a>
+              <ConfirmDeleteButton
+                title={t.recipes.deleteTitle(recipe.title)}
+                description={t.recipes.deleteDescription}
+                onConfirmAction={deleteRecipe.bind(null, id)}
+                redirectTo="/"
+              />
+            </>
+          )}
+        </>
+      }
+    >
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-2xl">{t.recipes.yourNotes}</h2>
+          <p className="text-sm text-muted-foreground">{t.recipes.notesPrivate}</p>
+        </div>
+        <NoteForm recipeId={id} text={note?.text ?? ''} />
+      </section>
+
+      <section className="space-y-5">
+        <h2 className="text-2xl">{t.recipes.comments}</h2>
+        {comments.length === 0 ? (
+          <p className="text-muted-foreground">{t.recipes.noComments}</p>
+        ) : (
+          <ul className="divide-y">
+            {comments.map((comment) => (
+              <li key={comment.id} className="flex items-start gap-2 py-4 first:pt-0">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-medium">{comment.user.name}</span>
+                    <time
+                      dateTime={comment.createdAt.toISOString()}
+                      className="text-[13px] text-muted-foreground"
+                    >
+                      {commentDate.format(comment.createdAt)}
+                    </time>
+                  </p>
+                  <p className="whitespace-pre-line">{comment.text}</p>
+                </div>
+                {comment.userId === user.id && <DeleteCommentButton id={comment.id} />}
+              </li>
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-1 gap-y-2 pt-2">
-            <AddToShoppingListButton recipeId={id} />
-            {isOwner && <ShareButton recipeId={id} groups={shareGroups} />}
-            <PdfButton recipeId={id} />
-            <Link href={`/recipes/${id}/edit`} className={buttonVariants({ variant: 'ghost' })}>
-              <Pencil />
-              {t.common.edit}
-            </Link>
-            <CopyButton recipeId={id} isOwner={isOwner} />
-            {isOwner && (
-              <>
-                <a
-                  href={`/api/export?recipe=${id}&images=1`}
-                  className={buttonVariants({ variant: 'ghost' })}
-                >
-                  <Download />
-                  {t.recipes.export}
-                </a>
-                <ConfirmDeleteButton
-                  title={t.recipes.deleteTitle(recipe.title)}
-                  description={t.recipes.deleteDescription}
-                  onConfirmAction={deleteRecipe.bind(null, id)}
-                  redirectTo="/"
-                />
-              </>
-            )}
-          </div>
-        </header>
-
-        <RecipeBody
-          baseServings={recipe.servings}
-          lines={recipe.ingredients}
-          nutrition={recipe.nutrition}
-          steps={
-            <section className="space-y-6">
-              <h2 className="text-2xl">{t.recipes.steps}</h2>
-              {recipe.steps.length === 0 && (
-                <p className="text-muted-foreground">{t.recipes.noSteps}</p>
-              )}
-              <ol className="space-y-7">
-                {recipe.steps.map((step, index) => (
-                  <li
-                    key={step.id}
-                    className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-baseline"
-                  >
-                    <span className="font-heading text-[28px] leading-none font-medium text-primary tabular-nums">
-                      {index + 1}
-                    </span>
-                    <div className="space-y-4">
-                      <p className="text-[17px] leading-[1.65] whitespace-pre-line">{step.text}</p>
-                      {step.image && (
-                        <Image
-                          src={`/api/images/${step.image.id}`}
-                          alt={t.recipes.step(index + 1)}
-                          width={step.image.width}
-                          height={step.image.height}
-                          unoptimized
-                          className="h-auto w-full max-w-md rounded-lg"
-                        />
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          }
-        >
-          <section className="space-y-4">
-            <div>
-              <h2 className="text-2xl">{t.recipes.yourNotes}</h2>
-              <p className="text-sm text-muted-foreground">{t.recipes.notesPrivate}</p>
-            </div>
-            <NoteForm recipeId={id} text={note?.text ?? ''} />
-          </section>
-
-          <section className="space-y-5">
-            <h2 className="text-2xl">{t.recipes.comments}</h2>
-            {comments.length === 0 ? (
-              <p className="text-muted-foreground">{t.recipes.noComments}</p>
-            ) : (
-              <ul className="divide-y">
-                {comments.map((comment) => (
-                  <li key={comment.id} className="flex items-start gap-2 py-4 first:pt-0">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="font-medium">{comment.user.name}</span>
-                        <time
-                          dateTime={comment.createdAt.toISOString()}
-                          className="text-[13px] text-muted-foreground"
-                        >
-                          {commentDate.format(comment.createdAt)}
-                        </time>
-                      </p>
-                      <p className="whitespace-pre-line">{comment.text}</p>
-                    </div>
-                    {comment.userId === user.id && <DeleteCommentButton id={comment.id} />}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <CommentForm recipeId={id} />
-          </section>
-        </RecipeBody>
-      </article>
-    </ServingsProvider>
+          </ul>
+        )}
+        <CommentForm recipeId={id} />
+      </section>
+    </RecipeView>
   )
 }

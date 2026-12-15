@@ -492,6 +492,19 @@ export const recipeShare = sqliteTable(
   ]
 )
 
+export const recipePublicLink = sqliteTable('recipe_public_link', {
+  id: id(),
+  recipeId: text('recipe_id')
+    .notNull()
+    .unique()
+    .references(() => recipe.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  createdById: text('created_by_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+})
+
 export const mealPlanEntry = sqliteTable(
   'meal_plan_entry',
   {
